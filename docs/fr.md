@@ -159,3 +159,5 @@ sur l'appareil. Elle reprend seule à son retour.
   un service communautaire gratuit, à partir des données du TTC.
 - Vélos : flux GBFS public de Bike Share Toronto.
 - Code de l'intégration : licence Apache 2.0.
+
+Le TTC et son logo sont des marques de la Toronto Transit Commission. Cette intégration est non officielle, sans lien avec la Toronto Transit Commission, la Ville de Toronto ni Bike Share Toronto, et non approuvée par elles.

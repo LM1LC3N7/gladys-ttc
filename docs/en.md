@@ -151,3 +151,5 @@ on the device. It resumes by itself when it comes back.
   free community service, from the TTC data.
 - Bikes: public GBFS feed of Bike Share Toronto.
 - Integration code: Apache 2.0 licence.
+
+The TTC and its logo are trademarks of the Toronto Transit Commission. This integration is unofficial and is not affiliated with, endorsed or sponsored by the Toronto Transit Commission, the City of Toronto nor Bike Share Toronto.

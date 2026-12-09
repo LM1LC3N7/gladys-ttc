@@ -10,6 +10,10 @@ the notes of the version's GitHub Release.
 
 ## [Unreleased]
 
+### Changed
+
+- Trademark notice for the TTC (no logo: the TTC terms forbid using its trademarks and logos without written consent)
+
 ## [0.1.3] - 2026-12-04
 
 ### Security
