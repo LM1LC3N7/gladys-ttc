@@ -188,6 +188,20 @@ test('status: the open feed never waits for a key', () => {
   assert.doesNotMatch(status.message.en, /key/);
 });
 
+test('status: a route filter the network does not have is pointed out', () => {
+  const gladys = createFakeGladys();
+  const message = (stops) => describeStatus(gladys, normalizeConfig({ stops })).message;
+  assert.doesNotMatch(message('10935@0509').fr, /Absent/);
+  assert.match(
+    message('10935@509|zz9').fr,
+    /Absent de la liste des lignes TTC : ZZ9\. Vérifiez le filtre/,
+  );
+  // Also once the device is added, and no longer typed.
+  gladys.devices = buildDiscoveredDevices(gladys, normalizeConfig({ stops: '10935@ZZ9' }));
+  assert.match(message('').en, /Not in the TTC route list: ZZ9\. Check the route filter/);
+  assert.match(message('10935@Z1|Z2|Z3|Z4|Z5|Z6').en, /: Z1, Z2, Z3, Z4, Z5…\./);
+});
+
 test('inventory', () => {
   assert.deepEqual(inventory({ stops: 1, stations: 2, lines: true }), {
     en: '1 stop, 2 Bike Share Toronto stations and the lines',

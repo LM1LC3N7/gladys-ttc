@@ -8,15 +8,23 @@
 // last poll (up to an interval old) would answer a question nobody asked.
 //
 // Throwing fails this action only: the scene logs it and continues. An empty
-// board is not a failure, it is an answer (count = 0).
+// board is not a failure, it is an answer (count = 0). A missing timetable is an
+// answer too, for the message of the scene to stay readable: the summary says
+// so, and the numbers are null, which the core leaves out of the scope — "count
+// = 0" and "count < 1" are then both false, where a sentinel (-1) would pass
+// for "no departure" in the second one.
 // -----------------------------------------------------------------------------
 
+import { createLogger } from '@gladysassistant/integration-sdk';
 import { findSelectedBlueprint, linesBlueprint } from '../devices/index.js';
-import { DEVICE_TYPE as STOP_TYPE, formatSummary } from '../devices/stop.js';
+import { DEVICE_TYPE as STOP_TYPE, formatSummary, unavailableSummary } from '../devices/stop.js';
 import { STATUS_LABELS } from '../devices/lineStatus.js';
 import { recordReading } from '../devices/readings.js';
 import { normalizeRoute } from '../api/stops.js';
+import { DeparturesUnavailableError } from '../api/transitous.js';
 import { NETWORK } from '../network.js';
+
+const logger = createLogger({ name: 'scenes' });
 
 /** Keys of the `scene_actions` declared in the manifest. Never rename one. */
 export const SCENE_ACTION_KEYS = {
@@ -40,7 +48,20 @@ const RAW_SCENE_ACTIONS = {
     } catch (err) {
       rethrowReadable(err);
     }
-    const all = await blueprint.read(config);
+    let all;
+    try {
+      all = await blueprint.read(config);
+    } catch (err) {
+      if (!(err instanceof DeparturesUnavailableError)) throw err;
+      logger.warn(`Next departures of ${fields.stop}: ${err.message}`);
+      return {
+        route: '',
+        minutes: null,
+        following_minutes: null,
+        summary: unavailableSummary(config.language),
+        count: null,
+      };
+    }
     recordReading(blueprint.key, all);
     const route = normalizeRoute(fields.route);
     const departures = route

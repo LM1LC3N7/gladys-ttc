@@ -150,11 +150,12 @@ export const NETWORK = {
 
   /**
    * The rapid transit runs every day: a platform whose first scheduled
-   * departure is further than this is not closed for the night (5 to 7 hours),
+   * departure is further than this is not closed for the night (6.9 hours at
+   * most, measured on the 234 platforms from 2027-01-03 to 2027-02-13),
    * its timetable is missing. The TTC publishes each timetable alone, days
    * before it starts, and Transitous then has nothing for today.
    */
-  longestNightHours: 10,
+  longestNightHours: 8,
 
   /**
    * The TTC real time, open: no key, no account.

@@ -18,6 +18,7 @@ import { DEVICE_TYPE as BIKE_TYPE } from './devices/bikeStation.js';
 import { DEVICE_TYPE as LINES_TYPE } from './devices/lineStatus.js';
 import { getSuggestions } from './devices/suggestions.js';
 import { departuresSource, estimatedDailyRequests, hasApiKey, hasRealtime } from './config.js';
+import { isKnownRoute } from './api/stops.js';
 import { NETWORK } from './network.js';
 
 const BIKE_SHARE = NETWORK.bike?.name ?? '';
@@ -75,6 +76,29 @@ const NOTHING_YET = {
 // The lookups that failed for a reason the user can fix.
 const LOOKUP_PROBLEMS = new Set(['no_location', 'no_house', 'failed']);
 
+// The most unknown routes the status line names: it has to stay a line.
+const MAX_UNKNOWN_ROUTES = 5;
+
+/**
+ * The routes of the stop filters that the network does not have (a typo, or a
+ * route the operator removed): such a stop shows "no upcoming departure" for
+ * ever, and nothing else says why.
+ */
+function unknownRoutesHint(devices) {
+  const routes = devices.flatMap((device) =>
+    (device.params?.find((param) => param.name === 'routes')?.value ?? '').split(','),
+  );
+  const unknown = [...new Set(routes)].filter((route) => route && !isKnownRoute(route));
+  if (unknown.length === 0) return { en: '', fr: '' };
+  const list =
+    unknown.slice(0, MAX_UNKNOWN_ROUTES).join(', ') +
+    (unknown.length > MAX_UNKNOWN_ROUTES ? '…' : '');
+  return {
+    en: ` Not in the ${NETWORK.operator} route list: ${list}. Check the route filter of your stops.`,
+    fr: ` Absent de la liste des lignes ${NETWORK.operator} : ${list}. Vérifiez le filtre de lignes de vos arrêts.`,
+  };
+}
+
 /**
  * What the status line says, and whether the integration counts as connected.
  *
@@ -125,6 +149,8 @@ export function describeStatus(gladys, config) {
             fr: ` Sans clé : une clé ${NETWORK.operator} gratuite ajoute le temps réel officiel.`,
           };
 
+  const routeHint = unknownRoutesHint(discovered);
+
   if (waiting.length > 0) {
     const what = inventory({
       stops: count(waiting, STOP_TYPE),
@@ -134,8 +160,8 @@ export function describeStatus(gladys, config) {
     return {
       connected: true,
       message: {
-        en: `Ready: ${what.en} to add. Open the “Discover” tab of this integration and press “Add”.${keyHint.en}${houseHint.en}`,
-        fr: `Prêt : ${what.fr} à ajouter. Ouvrez l’onglet « Découverte » de cette intégration et cliquez sur « Ajouter ».${keyHint.fr}${houseHint.fr}`,
+        en: `Ready: ${what.en} to add. Open the “Discover” tab of this integration and press “Add”.${routeHint.en}${keyHint.en}${houseHint.en}`,
+        fr: `Prêt : ${what.fr} à ajouter. Ouvrez l’onglet « Découverte » de cette intégration et cliquez sur « Ajouter ».${routeHint.fr}${keyHint.fr}${houseHint.fr}`,
       },
     };
   }
@@ -155,8 +181,8 @@ export function describeStatus(gladys, config) {
   return {
     connected: true,
     message: {
-      en: `Connected. Watching ${what.en}${quota.en}${keyHint.en}${houseHint.en}`,
-      fr: `Connecté. Surveille ${what.fr}${quota.fr}${keyHint.fr}${houseHint.fr}`,
+      en: `Connected. Watching ${what.en}${quota.en}${routeHint.en}${keyHint.en}${houseHint.en}`,
+      fr: `Connecté. Surveille ${what.fr}${quota.fr}${routeHint.fr}${keyHint.fr}${houseHint.fr}`,
     },
   };
 }

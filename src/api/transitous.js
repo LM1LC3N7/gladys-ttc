@@ -33,6 +33,10 @@ const DESCRIPTION_MAX_AGE_MS = 24 * 60 * 60_000;
 // again: a timetable missing now is still missing a minute later.
 export const UNAVAILABLE_MAX_AGE_MS = 15 * 60_000;
 
+// The first "unknown stop" stands for a minute only: a 404 may be a feed being
+// reloaded. The next ones in a row stand for UNAVAILABLE_MAX_AGE_MS.
+export const FIRST_UNKNOWN_MAX_AGE_MS = 60_000;
+
 // How far around the position of the stop table a stop whose id changed is
 // looked for, in degrees (about 200 m): operators move their signs a little.
 const LOOKUP_BOX = { lat: 0.002, lon: 0.003 };
@@ -214,15 +218,33 @@ function isPoleOf(place, code) {
  * @type {Map<string, { ids: Set<string>, query: string[] }>}
  */
 const renamed = new Map();
-/** The last time each stop could not be found, by stop code. @type {Map<string, number>} */
+/**
+ * The last time each stop could not be found and how long that stands, by stop
+ * code. An answer of the stop clears it.
+ * @type {Map<string, { at: number, maxAge: number }>}
+ */
 const unknownStops = new Map();
 /** The last time each stop had no timetable, by stop code. @type {Map<string, number>} */
 const withoutTimetable = new Map();
 
 /** Whether a "nothing for this stop" is recent enough not to ask again. */
-function stillStands(answers, code, now) {
-  const age = now - (answers.get(code) ?? Number.NEGATIVE_INFINITY);
-  return age >= 0 && age < UNAVAILABLE_MAX_AGE_MS;
+function stillStands(at, maxAge, now) {
+  const age = now - (at ?? Number.NEGATIVE_INFINITY);
+  return age >= 0 && age < maxAge;
+}
+
+/** Whether a stop was not found recently enough not to look for it again. */
+function stillUnknown(code, now) {
+  const last = unknownStops.get(code);
+  return last !== undefined && stillStands(last.at, last.maxAge, now);
+}
+
+/** Remember that a stop was not found: a short pause first, then the long one. */
+function rememberUnknown(code, now) {
+  // Two reads at the same time (a poll and a widget) are one failure.
+  if (stillUnknown(code, now)) return;
+  const maxAge = unknownStops.has(code) ? UNAVAILABLE_MAX_AGE_MS : FIRST_UNKNOWN_MAX_AGE_MS;
+  unknownStops.set(code, { at: now, maxAge });
 }
 
 /**
@@ -251,11 +273,12 @@ async function stopEntries(code, { count, now }) {
   if (!stop) {
     throw new TransitousError(`Stop ${code} is not in the stop table`);
   }
-  if (stillStands(unknownStops, stop.code, now)) throw unknownToTransitous(stop.code);
+  if (stillUnknown(stop.code, now)) throw unknownToTransitous(stop.code);
   const ask = async ({ ids, query }) => {
     const lists = await Promise.all(
       query.map((id) => stopTimesAt(id, count, { code: stop.code, ids })),
     );
+    unknownStops.delete(stop.code);
     const entries = new Map(lists.flat().map((entry) => [entry.key, entry]));
     return [...entries.values()].sort((a, b) => a.at - b.at);
   };
@@ -268,7 +291,7 @@ async function stopEntries(code, { count, now }) {
   const found = await findByCode(stop);
   if (!found) {
     renamed.delete(stop.code);
-    unknownStops.set(stop.code, now);
+    rememberUnknown(stop.code, now);
     throw unknownToTransitous(stop.code);
   }
   logger.info(`Stop ${stop.code} is now ${found.query.join(', ')} in Transitous`);
@@ -382,7 +405,9 @@ export function formatRoutes(description) {
  */
 export async function scheduledDepartures(stop, { now = Date.now() } = {}) {
   const nowSeconds = Math.floor(now / 1000);
-  if (stillStands(withoutTimetable, stop.id, now)) throw noTimetable(stop.id);
+  if (stillStands(withoutTimetable.get(stop.id), UNAVAILABLE_MAX_AGE_MS, now)) {
+    throw noTimetable(stop.id);
+  }
   // Thirty: the platforms drawn at the same point share the answer.
   const entries = await stopEntries(stop.id, { count: 30, now });
   const nightHours = stopByCode(stop.id)?.scheduleOnly ? NETWORK.longestNightHours : undefined;

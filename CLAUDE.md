@@ -137,7 +137,7 @@ query]`, and a 7th element `1` on the 234 platforms served only by the
   nothing for today: a platform with no stop time, or none within
   `NETWORK.longestNightHours`, is `DeparturesUnavailableError`, "Timetable
   unavailable", never an empty board. A 404 is an id that changed:
-  `findByCode` looks for the sign on `/v1/map/stops` by its `stopCode`. Headsigns read "East - 114 Queens Quay East towards Carlaw":
+  `findByCode` looks for the sign on `/v1/map/stops` by its `stopCode`; not found, it is asked again after a minute, then every 15. Headsigns read "East - 114 Queens Quay East towards Carlaw":
   `tidyHeadsign` keeps what follows "towards". Usage policy: open-source
   non-commercial, User-Agent with a contact, stay light — keep the caches and
   the 120 s floor (`MIN_SCHEDULE_POLL_FREQUENCY`).

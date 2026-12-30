@@ -28,6 +28,8 @@ const DATA_DIR = new URL('../../gtfs/', import.meta.url);
 let table = null;
 /** @type {Record<string, string> | null} */
 let routes = null;
+/** The labels of `routes`, normalized. @type {Set<string> | null} */
+let knownRoutes = null;
 
 /** The stop table, read on first use (750 KB of JSON: not at import time). */
 function loadStops() {
@@ -93,6 +95,16 @@ export function normalizeRoute(route) {
     .trim()
     .replace(/^0+(?=.)/, '')
     .toUpperCase();
+}
+
+/**
+ * Whether a route of a filter is one of the network, as far as the route list
+ * shipped with the integration knows.
+ * @param {string} route
+ */
+export function isKnownRoute(route) {
+  knownRoutes ??= new Set(Object.values(loadRoutes()).map(normalizeRoute));
+  return knownRoutes.has(normalizeRoute(route));
 }
 
 /**

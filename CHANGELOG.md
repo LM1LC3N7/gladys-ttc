@@ -15,6 +15,10 @@ the notes of the version's GitHub Release.
 - Subway and LRT platforms: "Timetable unavailable" instead of "No upcoming departure" when the timetable service does not cover today.
 - Subway platforms of Union Station and of other shared stations: the trains and buses of the other operators no longer hide the subway.
 - A platform whose identifier changes in the timetable service is found again by its number.
+- Subway and LRT platforms: the evening before a new timetable, "Timetable unavailable" instead of the first train of the next morning (a gap over 8 hours, was 10).
+- Scene action "Read the next departures": when the timetable is unavailable it succeeds, with the summary "Timetable unavailable" and empty numbers (`count` is 0 only when no departure is coming).
+- A stop the timetable service does not find is looked for again at the next refresh, then every 15 minutes.
+- The status line names the routes of your stop filters that are not in the TTC route list.
 
 ## [0.1.5] - 2026-12-10
 

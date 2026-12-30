@@ -21,6 +21,7 @@ import {
 } from '../src/scenes/triggers.js';
 import { SCENE_ACTIONS } from '../src/scenes/actions.js';
 import { clearRealtimeCache } from '../src/api/realtime.js';
+import { clearTransitousCache } from '../src/api/transitous.js';
 import { LINE_STATUS } from '../src/api/lines.js';
 import { NETWORK } from '../src/network.js';
 
@@ -34,6 +35,7 @@ beforeEach(() => {
   clearReadings();
   clearSceneMemory();
   clearRealtimeCache();
+  clearTransitousCache();
 });
 afterEach(() => restoreFetch());
 
@@ -160,6 +162,29 @@ test('scene action get_next_departures reads now and filters by route', async ()
     summary: '114 6 min',
     count: 1,
   });
+});
+
+test('scene action get_next_departures: no timetable is said, and is not "no departure"', async () => {
+  stubFetch({ '/v5/stoptimes': { stopTimes: [] } });
+  const run = (language) =>
+    SCENE_ACTIONS.get_next_departures(createFakeGladys(), {
+      fields: { stop: 'transit-stop:13816' },
+      config: normalizeConfig({ stops: '13816', language }),
+    });
+  assert.deepEqual(await run('fr'), {
+    route: '',
+    minutes: null,
+    following_minutes: null,
+    summary: 'Horaire indisponible',
+    count: null,
+  });
+  assert.equal((await run('en')).summary, 'Timetable unavailable');
+
+  // An outage still fails the action.
+  clearTransitousCache();
+  restoreFetch();
+  stubFetch({ '/v5/stoptimes': { status: 503, body: 'down' } });
+  await assert.rejects(run('fr'), /HTTP 503/);
 });
 
 test('scene action get_line_status', async () => {

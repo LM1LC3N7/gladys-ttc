@@ -94,6 +94,14 @@ export function formatSummary(departures, language = 'fr') {
     .join(' · ');
 }
 
+/**
+ * The board of a stop whose departures are unknown (DeparturesUnavailableError).
+ * @param {string} language
+ */
+export function unavailableSummary(language = 'fr') {
+  return LABELS[language].unavailable;
+}
+
 /** What every stop device name starts with, so that a list of devices mixing
  * stops and bike stations reads at a glance. */
 export const NAME_PREFIX = NETWORK.stopPrefix;
@@ -282,7 +290,7 @@ export function createStopBlueprint(stop) {
         {
           device_feature_external_id: ids.feature(SUMMARY_FEATURE),
           text: unavailable
-            ? LABELS[config.language].unavailable
+            ? unavailableSummary(config.language)
             : formatSummary(departures.slice(0, config.max_departures), config.language),
         },
       ];
