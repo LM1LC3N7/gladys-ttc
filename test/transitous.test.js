@@ -6,6 +6,7 @@ import { test, beforeEach, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   clearTransitousCache,
+  DeparturesUnavailableError,
   describeStop,
   formatRoutes,
   gtfsId,
@@ -14,8 +15,10 @@ import {
   stopTimes,
   tidyHeadsign,
   TransitousError,
+  UNAVAILABLE_MAX_AGE_MS,
 } from '../src/api/transitous.js';
-import { distanceMeters } from '../src/api/stops.js';
+import { distanceMeters, stopByCode } from '../src/api/stops.js';
+import { NETWORK } from '../src/network.js';
 import { stopTimesPayload } from './helpers/fixtures.js';
 import { restoreFetch, stubFetch } from './helpers/stubFetch.js';
 
@@ -34,7 +37,7 @@ test('Transitous ids give back the GTFS ids', () => {
 test('a stop code is asked by its GTFS id, with a User-Agent', async () => {
   const calls = stubFetch({ '/v5/stoptimes': stopTimesPayload(NOW, [{ minutes: 3 }]) });
   await stopTimes('247');
-  assert.match(calls[0].url, /stopId=ca-on-TTC_247&n=10/);
+  assert.match(calls[0].url, /stopId=ca-on-TTC_247&n=10&radius=1&exactRadius=true/);
   assert.match(calls[0].headers['User-Agent'], /^gladys-ttc\/.*github\.com/);
   await assert.rejects(stopTimes('00000'), TransitousError);
 });
@@ -161,4 +164,192 @@ test('distances', () => {
   assert.equal(distanceMeters(HOME, HOME), 0);
   const oneKmNorth = { lat: HOME.lat + 1 / 111.2, lon: HOME.lon };
   assert.ok(Math.abs(distanceMeters(HOME, oneKmNorth) - 1000) < 5);
+});
+
+// --- Transitous without an answer: unknown, never "no departure" ---------------
+
+test('no timetable at all is unknown, not "no departure", and is not asked every poll', async () => {
+  const calls = stubFetch({ '/v5/stoptimes': { stopTimes: [] } });
+  const stop = { id: '247', routes: [] };
+  await assert.rejects(scheduledDepartures(stop, { now: NOW }), (err) => {
+    assert.ok(err instanceof DeparturesUnavailableError);
+    assert.match(err.userMessage.fr, /^Horaire indisponible/);
+    assert.match(err.userMessage.en, /^Timetable unavailable/);
+    return true;
+  });
+  await assert.rejects(
+    scheduledDepartures(stop, { now: NOW + UNAVAILABLE_MAX_AGE_MS - 1 }),
+    DeparturesUnavailableError,
+  );
+  assert.equal(calls.length, 1);
+  // A clock put back must not freeze the answer.
+  await assert.rejects(
+    scheduledDepartures(stop, { now: NOW - 60_000 }),
+    DeparturesUnavailableError,
+  );
+  assert.equal(calls.length, 2);
+  restoreFetch();
+  stubFetch({ '/v5/stoptimes': stopTimesPayload(NOW, [{ minutes: 30 }]) });
+  const later = await scheduledDepartures(stop, { now: NOW + UNAVAILABLE_MAX_AGE_MS });
+  assert.equal(later.length, 1);
+});
+
+test('a covered timetable without a departure stays "no departure"', async () => {
+  stubFetch({
+    '/v5/stoptimes': stopTimesPayload(NOW, [
+      { minutes: 9, cancelled: true },
+      { minutes: 10, pickupType: 'NOT_ALLOWED' },
+    ]),
+  });
+  assert.deepEqual(await scheduledDepartures({ id: '247', routes: [] }, { now: NOW }), []);
+  // A route filter matching nothing is an answer too.
+  restoreFetch();
+  stubFetch({ '/v5/stoptimes': stopTimesPayload(NOW, [{ minutes: 3 }]) });
+  assert.deepEqual(await scheduledDepartures({ id: '247', routes: ['ZZ'] }, { now: NOW }), []);
+});
+
+/**
+ * Transitous after the operator renumbered its stops: 404 for the id of the
+ * stop table, the pole on the map under its new id, `NEW-247`.
+ */
+function renumbered({ poles = ['NEW-247'] } = {}) {
+  const place = (id, stopCode) => ({ stopId: `${NETWORK.transitousPrefix}${id}`, stopCode });
+  return {
+    '/v5/stoptimes': (href) =>
+      new URL(href).searchParams.get('stopId') === `${NETWORK.transitousPrefix}NEW-247`
+        ? stopTimesPayload(NOW, [
+            { minutes: 4, stopId: 'NEW-247' },
+            { minutes: 6, stopId: 'NEW-OTHER' },
+          ])
+        : { status: 404, body: '{"error":"no radius: stop_found=false, center_parsed=false"}' },
+    '/v1/map/stops': [
+      place('NEW-OTHER', '99999'),
+      // The same number on the sign of another operator.
+      { stopId: 'ca-other_247', stopCode: '247' },
+      ...poles.map((id) => place(id, '247')),
+    ],
+  };
+}
+
+test('a stop whose id changed at Transitous is found again by the code on its sign', async () => {
+  const calls = stubFetch(renumbered());
+  const stop = { id: '247', routes: [] };
+  const board = await scheduledDepartures(stop, { now: NOW });
+  assert.deepEqual(
+    board.map((departure) => departure.minutes),
+    [4],
+  );
+  assert.equal(calls.length, 3);
+  const box = new URL(calls[1].url).searchParams;
+  const { lat, lon } = stopByCode('247');
+  const [south, west] = box.get('min').split(',').map(Number);
+  const [north, east] = box.get('max').split(',').map(Number);
+  assert.ok(south < lat && lat < north && west < lon && lon < east);
+  assert.ok(north - south < 0.01 && east - west < 0.01);
+  // The new id is remembered: one request from then on.
+  await scheduledDepartures(stop, { now: NOW });
+  assert.equal(calls.length, 4);
+});
+
+test('a stop Transitous has under no id at all is unavailable, without insisting', async () => {
+  const calls = stubFetch(renumbered({ poles: [] }));
+  const stop = { id: '247', routes: [] };
+  await assert.rejects(scheduledDepartures(stop, { now: NOW }), (err) =>
+    /n’a pas l’arrêt 247/.test(err.userMessage.fr),
+  );
+  await assert.rejects(
+    scheduledDepartures(stop, { now: NOW + UNAVAILABLE_MAX_AGE_MS - 1 }),
+    DeparturesUnavailableError,
+  );
+  assert.equal(calls.length, 2);
+  await assert.rejects(
+    scheduledDepartures(stop, { now: NOW + UNAVAILABLE_MAX_AGE_MS }),
+    DeparturesUnavailableError,
+  );
+  assert.equal(calls.length, 4);
+});
+
+test('an outage is an outage: no search, no "unavailable"', async () => {
+  const calls = stubFetch({ '/v5/stoptimes': { status: 503, body: 'down' } });
+  await assert.rejects(
+    scheduledDepartures({ id: '247', routes: [] }, { now: NOW }),
+    (err) => err instanceof TransitousError && !(err instanceof DeparturesUnavailableError),
+  );
+  assert.equal(calls.length, 1);
+});
+
+const SUBWAY = {
+  stopId: '13816',
+  routeId: '1',
+  shortName: '1',
+  headsign: 'Line 1 (Yonge-University) towards Finch Station',
+};
+
+test('the GO trains of Union Station do not hide the subway', async () => {
+  const go = {
+    stopTimes: Array.from({ length: 30 }, (_, index) => ({
+      place: {
+        stopId: 'ca-on-Metrolinx-gotransit_UN',
+        departure: new Date(NOW + (index + 1) * 60_000).toISOString(),
+      },
+      routeId: 'ca-on-Metrolinx-gotransit_LW',
+      tripId: `go-${index}`,
+    })),
+  };
+  // By default Transitous answers for everything called Union Station.
+  stubFetch({
+    '/v5/stoptimes': (href) => {
+      const query = new URL(href).searchParams;
+      return query.get('exactRadius') === 'true' && query.get('radius') === '1'
+        ? stopTimesPayload(NOW, [{ minutes: 35, ...SUBWAY }])
+        : go;
+    },
+  });
+  const board = await scheduledDepartures({ id: '13816', routes: [] }, { now: NOW });
+  assert.deepEqual(
+    board.map(({ route, minutes }) => [route, minutes]),
+    [['1', 35]],
+  );
+});
+
+test('two platforms drawn at the same point: enough stop times are asked for', async () => {
+  const twin = { ...SUBWAY, stopId: '13815' };
+  const all = [
+    ...Array.from({ length: 12 }, (_, i) => ({ minutes: i + 1, ...twin })),
+    { minutes: 14, ...SUBWAY },
+  ];
+  stubFetch({
+    '/v5/stoptimes': (href) =>
+      stopTimesPayload(NOW, all.slice(0, Number(new URL(href).searchParams.get('n')))),
+  });
+  const board = await scheduledDepartures({ id: '13816', routes: [] }, { now: NOW });
+  assert.deepEqual(
+    board.map((departure) => departure.minutes),
+    [14],
+  );
+});
+
+test('a subway timetable that starts in days does not cover today', async () => {
+  const stop = { id: '13816', routes: [] };
+  // The night is not a hole: the first train is hours away.
+  stubFetch({ '/v5/stoptimes': stopTimesPayload(NOW, [{ minutes: 7 * 60, ...SUBWAY }]) });
+  assert.equal((await scheduledDepartures(stop, { now: NOW }))[0].minutes, 420);
+  restoreFetch();
+  stubFetch({ '/v5/stoptimes': stopTimesPayload(NOW, [{ minutes: 4 * 1440, ...SUBWAY }]) });
+  await assert.rejects(scheduledDepartures(stop, { now: NOW }), DeparturesUnavailableError);
+});
+
+test('a pole renamed under a known station is still the sign it names', async () => {
+  const payload = stopTimesPayload(NOW, [
+    { minutes: 5, stopId: 'NEW-POLE' },
+    { minutes: 6, stopId: 'NEW-OTHER' },
+  ]);
+  payload.stopTimes[0].place.stopCode = '247';
+  payload.stopTimes[1].place.stopCode = '99999';
+  stubFetch({ '/v5/stoptimes': payload });
+  const board = await scheduledDepartures({ id: '247', routes: [] }, { now: NOW });
+  assert.deepEqual(
+    board.map((departure) => departure.minutes),
+    [5],
+  );
 });

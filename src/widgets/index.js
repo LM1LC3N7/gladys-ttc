@@ -42,7 +42,6 @@ import {
   formatStatus as formatBikeStatus,
 } from '../devices/bikeStation.js';
 import { LINE_STATUS } from '../api/lines.js';
-import { RealtimeApiError } from '../api/realtime.js';
 import { NETWORK } from '../network.js';
 
 const logger = createLogger({ name: 'widgets' });
@@ -414,7 +413,7 @@ export const WIDGETS = Object.fromEntries(
         if (err instanceof DeviceSelectionError) {
           return messageContent(TTL_SECONDS[key], err.userMessage);
         }
-        if (err instanceof RealtimeApiError && err.userMessage) {
+        if (err.userMessage) {
           logger.warn(`Widget ${key} failed: ${err.message}`);
           return messageContent(TTL_SECONDS[key], err.userMessage);
         }

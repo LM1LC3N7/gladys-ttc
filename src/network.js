@@ -149,6 +149,14 @@ export const NETWORK = {
   transitousPrefix: 'ca-on-TTC_',
 
   /**
+   * The rapid transit runs every day: a platform whose first scheduled
+   * departure is further than this is not closed for the night (5 to 7 hours),
+   * its timetable is missing. The TTC publishes each timetable alone, days
+   * before it starts, and Transitous then has nothing for today.
+   */
+  longestNightHours: 10,
+
+  /**
    * The TTC real time, open: no key, no account.
    *
    * The TTC GTFS-Realtime feed (bustime.ttc.ca/gtfsrt) cannot be used: its

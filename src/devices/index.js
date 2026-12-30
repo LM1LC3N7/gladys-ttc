@@ -176,6 +176,8 @@ export async function pollDevice(gladys, device, config) {
     readFailed(blueprint.key, intervalMs);
     throw err;
   }
+  // The source had nothing to say (see onPoll in stop.js).
+  if (reading === undefined) return;
   recordReading(blueprint.key, reading);
   await publishSceneEvents(
     gladys,

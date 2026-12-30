@@ -92,7 +92,8 @@ filter after `@` and a name after `:`.
 **Stop:**
 
 - **Next departure**, **Departure 2**…: the minutes to wait. 999 means no
-  departure is coming.
+  departure is coming, or that the timetable of a subway or LRT platform is
+  unavailable: **Next departures** tells which.
 - **Next departure route**…: the route ("504", "96").
 - **Next departures**: a summary, e.g. `504 3 min · 504 11 min`.
 
@@ -129,15 +130,16 @@ on the device. It resumes by itself when it comes back.
 
 ## Troubleshooting
 
-| Message or symptom                                | What to do                                                                                             |
-| ------------------------------------------------- | ------------------------------------------------------------------------------------------------------ |
-| "set the address of your house"                   | _Settings → Houses_: place the house on the map, then save the configuration of the integration again. |
-| "Gladys did not share the location of your house" | Reinstall the integration and accept the location access, or type stop numbers.                        |
-| Nothing in the Discover tab                       | Read the message of the configuration page: it says what is missing.                                   |
-| "Stop … is not in the TTC stop list"              | Check the number on the sign. A brand new stop comes with the next version of the integration.         |
-| Station "Removed from the Bike Share network"     | The station left the network: it will come back by itself.                                             |
-| A stop stays at 999                               | No departure coming (at night), or a route filter matching no route of the stop.                       |
-| A subway platform shows "~" times                 | Normal: the TTC publishes no real time for the subway, the timetable is shown.                         |
+| Message or symptom                                | What to do                                                                                                                                                                                                                                  |
+| ------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| "set the address of your house"                   | _Settings → Houses_: place the house on the map, then save the configuration of the integration again.                                                                                                                                      |
+| "Gladys did not share the location of your house" | Reinstall the integration and accept the location access, or type stop numbers.                                                                                                                                                             |
+| Nothing in the Discover tab                       | Read the message of the configuration page: it says what is missing.                                                                                                                                                                        |
+| "Stop … is not in the TTC stop list"              | Check the number on the sign. A brand new stop comes with the next version of the integration.                                                                                                                                              |
+| Station "Removed from the Bike Share network"     | The station left the network: it will come back by itself.                                                                                                                                                                                  |
+| "Timetable unavailable"                           | The timetable service has nothing for this platform today: the subway may well be running. It happens for a few days when the TTC publishes its next timetable early. The integration looks again every 15 minutes, there is nothing to do. |
+| A stop stays at 999                               | No departure coming (at night), or a route filter matching no route of the stop.                                                                                                                                                            |
+| A subway platform shows "~" times                 | Normal: the TTC publishes no real time for the subway, the timetable is shown.                                                                                                                                                              |
 
 ## Privacy, data and licences
 

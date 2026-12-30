@@ -96,7 +96,8 @@ filtre de lignes après `@` et un nom après `:`.
 **Arrêt :**
 
 - **Prochain passage**, **Passage 2**… : les minutes d'attente. 999 signifie
-  qu'aucun passage n'est annoncé.
+  qu'aucun passage n'est annoncé, ou que l'horaire d'un quai de métro ou de SLR
+  est indisponible : **Prochains passages** dit lequel des deux.
 - **Ligne du prochain passage**… : le numéro de ligne (« 504 », « 96 »).
 - **Prochains passages** : un résumé, par exemple `504 3 min · 504 11 min`.
 
@@ -136,15 +137,16 @@ sur l'appareil. Elle reprend seule à son retour.
 
 ## Dépannage
 
-| Message ou symptôme                                    | Que faire                                                                                                             |
-| ------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------- |
-| « indiquez l'adresse de votre maison »                 | _Paramètres → Maisons_ : placez la maison sur la carte, puis enregistrez à nouveau la configuration de l'intégration. |
-| « Gladys n'a pas partagé la position de votre maison » | Réinstallez l'intégration et acceptez l'accès à la position, ou tapez des numéros d'arrêt.                            |
-| Rien dans l'onglet Découverte                          | Lisez le message de la page de configuration : il dit ce qui manque.                                                  |
-| « L'arrêt … n'est pas dans la liste des arrêts »       | Vérifiez le numéro sur le panneau. Un arrêt tout nouveau arrive avec la prochaine version de l'intégration.           |
-| Station « Retirée du réseau Bike Share »               | La station n'est plus dans le réseau : elle reviendra seule.                                                          |
-| Un arrêt reste à 999                                   | Aucun passage annoncé (la nuit), ou un filtre de ligne qui ne correspond à aucune ligne de l'arrêt.                   |
-| Un quai de métro affiche des « ~ »                     | Normal : le TTC ne publie pas de temps réel pour le métro, ce sont les horaires prévus.                               |
+| Message ou symptôme                                    | Que faire                                                                                                                                                                                                                                            |
+| ------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| « indiquez l'adresse de votre maison »                 | _Paramètres → Maisons_ : placez la maison sur la carte, puis enregistrez à nouveau la configuration de l'intégration.                                                                                                                                |
+| « Gladys n'a pas partagé la position de votre maison » | Réinstallez l'intégration et acceptez l'accès à la position, ou tapez des numéros d'arrêt.                                                                                                                                                           |
+| Rien dans l'onglet Découverte                          | Lisez le message de la page de configuration : il dit ce qui manque.                                                                                                                                                                                 |
+| « L'arrêt … n'est pas dans la liste des arrêts »       | Vérifiez le numéro sur le panneau. Un arrêt tout nouveau arrive avec la prochaine version de l'intégration.                                                                                                                                          |
+| Station « Retirée du réseau Bike Share »               | La station n'est plus dans le réseau : elle reviendra seule.                                                                                                                                                                                         |
+| « Horaire indisponible »                               | Le service des horaires n'a rien pour ce quai aujourd'hui : le métro roule peut-être. Cela arrive quelques jours quand le TTC publie en avance ses prochains horaires. L'intégration regarde à nouveau toutes les 15 minutes, il n'y a rien à faire. |
+| Un arrêt reste à 999                                   | Aucun passage annoncé (la nuit), ou un filtre de ligne qui ne correspond à aucune ligne de l'arrêt.                                                                                                                                                  |
+| Un quai de métro affiche des « ~ »                     | Normal : le TTC ne publie pas de temps réel pour le métro, ce sont les horaires prévus.                                                                                                                                                              |
 
 ## Vie privée, données et licences
 

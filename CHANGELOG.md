@@ -10,6 +10,12 @@ the notes of the version's GitHub Release.
 
 ## [Unreleased]
 
+### Fixed
+
+- Subway and LRT platforms: "Timetable unavailable" instead of "No upcoming departure" when the timetable service does not cover today.
+- Subway platforms of Union Station and of other shared stations: the trains and buses of the other operators no longer hide the subway.
+- A platform whose identifier changes in the timetable service is found again by its number.
+
 ## [0.1.5] - 2026-12-10
 
 ### Fixed

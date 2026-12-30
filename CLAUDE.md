@@ -130,8 +130,14 @@ query]`, and a 7th element `1` on the 234 platforms served only by the
   `vehicle_types_available` whose `propulsion_type` is electric.
 - **Transitous**: ids are `ca-on-TTC_<stop_id>`; no TTC real time there
   (`realTime: false`). `/v5/stoptimes` answers for a group of stops (GO
-  Transit included at Union): the departures are filtered on the code's own
-  stop_ids. Headsigns read "East - 114 Queens Quay East towards Carlaw":
+  Transit included at Union) unless asked with `radius=1&exactRadius=true`
+  (`radius=0` misses some stops); two platforms drawn at the same point still
+  come together, hence the filter on the code's own stop_ids. The TTC
+  publishes a timetable alone, days before it starts, and Transitous then has
+  nothing for today: a platform with no stop time, or none within
+  `NETWORK.longestNightHours`, is `DeparturesUnavailableError`, "Timetable
+  unavailable", never an empty board. A 404 is an id that changed:
+  `findByCode` looks for the sign on `/v1/map/stops` by its `stopCode`. Headsigns read "East - 114 Queens Quay East towards Carlaw":
   `tidyHeadsign` keeps what follows "towards". Usage policy: open-source
   non-commercial, User-Agent with a contact, stay light — keep the caches and
   the 120 s floor (`MIN_SCHEDULE_POLL_FREQUENCY`).

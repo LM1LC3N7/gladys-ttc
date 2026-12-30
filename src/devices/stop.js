@@ -40,7 +40,7 @@ import { TEXT_FEATURE_RANGE } from './featureRange.js';
 import { changedStates } from './stateCache.js';
 import { publishDeviceStates } from './publish.js';
 import { fetchDepartures, RealtimeApiError } from '../api/realtime.js';
-import { knownStop, scheduledDepartures } from '../api/transitous.js';
+import { DeparturesUnavailableError, knownStop, scheduledDepartures } from '../api/transitous.js';
 import { stopByCode } from '../api/stops.js';
 import { NETWORK } from '../network.js';
 
@@ -63,6 +63,7 @@ const LABELS = {
     route: (rank) => (rank === 1 ? 'Next departure route' : `Departure ${rank} route`),
     summary: 'Next departures',
     none: 'No upcoming departure',
+    unavailable: 'Timetable unavailable',
     stop: 'stop',
   },
   fr: {
@@ -70,6 +71,7 @@ const LABELS = {
     route: (rank) => (rank === 1 ? 'Ligne du prochain passage' : `Ligne du passage ${rank}`),
     summary: 'Prochains passages',
     none: 'Aucun passage à venir',
+    unavailable: 'Horaire indisponible',
     stop: 'arrêt',
   },
 };
@@ -122,8 +124,8 @@ const NO_SOURCE_MESSAGE = {
 };
 
 const UNKNOWN_STOP_MESSAGE = (code) => ({
-  en: `Stop ${code} is not in the ${NETWORK.operator} stop list: check the number on the sign, or update the integration.`,
-  fr: `L’arrêt ${code} n’est pas dans la liste des arrêts ${NETWORK.operator} : vérifiez le numéro sur le panneau, ou mettez l’intégration à jour.`,
+  en: `Stop ${code} is not in the ${NETWORK.operator} stop list: check the number on the sign (the operator may have removed the stop), or update the integration.`,
+  fr: `L’arrêt ${code} n’est pas dans la liste des arrêts ${NETWORK.operator} : vérifiez le numéro sur le panneau (l’arrêt a pu être supprimé), ou mettez l’intégration à jour.`,
 });
 
 /**
@@ -245,9 +247,7 @@ export function createStopBlueprint(stop) {
     read(config) {
       if (!stopByCode(stop.id)) {
         return Promise.reject(
-          new RealtimeApiError(`Unknown stop ${stop.id}`, {
-            userMessage: UNKNOWN_STOP_MESSAGE(stop.id),
-          }),
+          new DeparturesUnavailableError(`Unknown stop ${stop.id}`, UNKNOWN_STOP_MESSAGE(stop.id)),
         );
       }
       switch (stopSource(config, stop)) {
@@ -266,14 +266,24 @@ export function createStopBlueprint(stop) {
 
     async onPoll(gladys, config) {
       const ids = gladys.externalIds(DEVICE_TYPE, platformId);
-      const departures = await this.read(config);
-
-      logger.info(`Stop ${platformId}: ${departures.length} departure(s) upcoming`);
+      let departures = [];
+      let unavailable = null;
+      try {
+        departures = await this.read(config);
+        logger.info(`Stop ${platformId}: ${departures.length} departure(s) upcoming`);
+      } catch (err) {
+        if (!(err instanceof DeparturesUnavailableError)) throw err;
+        // Unknown is a state to show: the last countdown, or "no upcoming
+        // departure", left on the device would be read as true.
+        unavailable = err;
+      }
 
       const states = [
         {
           device_feature_external_id: ids.feature(SUMMARY_FEATURE),
-          text: formatSummary(departures.slice(0, config.max_departures), config.language),
+          text: unavailable
+            ? LABELS[config.language].unavailable
+            : formatSummary(departures.slice(0, config.max_departures), config.language),
         },
       ];
 
@@ -295,8 +305,11 @@ export function createStopBlueprint(stop) {
 
       const updates = changedStates(states);
       if (updates.length > 0) {
+        if (unavailable) logger.warn(`Stop ${platformId}: ${unavailable.message}`);
         await publishDeviceStates(gladys, ids.device, updates);
       }
+      // No reading: an unknown board is neither remembered nor compared.
+      if (unavailable) return undefined;
       // The whole board, not the published slice: the scene triggers watch
       // every route of the stop (see src/scenes/triggers.js).
       return departures;

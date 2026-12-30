@@ -34,6 +34,7 @@ import { clearPollSchedule } from '../src/devices/pollSchedule.js';
 import { clearStateCache } from '../src/devices/stateCache.js';
 import { clearPublishReports } from '../src/devices/publish.js';
 import { clearReadings } from '../src/devices/readings.js';
+import { WIDGETS } from '../src/widgets/index.js';
 import { clearSceneMemory } from '../src/scenes/triggers.js';
 import { clearRealtimeCache } from '../src/api/realtime.js';
 import { clearBikeCache, GBFS_URL } from '../src/api/bikes.js';
@@ -429,4 +430,71 @@ test('a station removed from the feed shows as removed, flagged, and read every 
     transport: 'cloud',
   });
   assert.equal(blueprint.pollIntervalMs(bikeConfig), bikeConfig.bike_poll_frequency * 1000);
+});
+
+test('an unknown timetable is shown as unknown on the device, and recovers', async () => {
+  const id = '13816';
+  const one = normalizeConfig({ stops: id, max_departures: 1, language: 'fr', watch_lines: false });
+  const gladys = createFakeGladys();
+  const device = { external_id: `transit-stop:${id}` };
+  const last = (suffix) =>
+    gladys.published.findLast((state) => state.featureExternalId.endsWith(suffix));
+
+  stubFetch({
+    '/v5/stoptimes': stopTimesPayload(Date.now(), [
+      { minutes: 5, stopId: '13816', routeId: '1', shortName: '1' },
+    ]),
+  });
+  await pollDevice(gladys, device, one);
+  assert.match(last(':departures').text, /^1 ~[45] min$/);
+
+  restoreFetch();
+  clearPollSchedule();
+  stubFetch({ '/v5/stoptimes': { stopTimes: [] } });
+  await pollDevice(gladys, device, one);
+  assert.equal(last(':departures').text, 'Horaire indisponible');
+  assert.equal(last(':departure_1').state, NO_DEPARTURE_MINUTES);
+  assert.equal(last(':departure_1_route').text, '');
+  // The widget pulled next must not take the unknown board for an empty one.
+  clearReadings();
+  clearPollSchedule();
+  await pollDevice(gladys, device, one);
+  const card = await WIDGETS.departures(gladys, {
+    settings: { stop: device.external_id },
+    config: one,
+  });
+  assert.match(card.components[0].text.fr, /^Horaire indisponible/);
+
+  // An outage leaves the device as it is: the next read tries again.
+  restoreFetch();
+  clearPollSchedule();
+  clearTransitousCache();
+  stubFetch({ '/v5/stoptimes': { status: 503, body: 'down' } });
+  clearStateCache();
+  const before = gladys.published.length;
+  await assert.rejects(pollDevice(gladys, device, one), /HTTP 503/);
+  assert.equal(gladys.published.length, before);
+
+  restoreFetch();
+  clearPollSchedule();
+  clearTransitousCache();
+  stubFetch({
+    '/v5/stoptimes': stopTimesPayload(Date.now(), [
+      { minutes: 8, stopId: '13816', routeId: '1', shortName: '1' },
+    ]),
+  });
+  await pollDevice(gladys, device, one);
+  assert.match(last(':departures').text, /^1 ~[78] min$/);
+});
+
+test('a stop the operator removed shows as unavailable, without any request', async () => {
+  const calls = stubFetch({});
+  const gladys = createFakeGladys();
+  await pollDevice(
+    gladys,
+    { external_id: 'transit-stop:99999' },
+    normalizeConfig({ stops: '99999', language: 'fr' }),
+  );
+  assert.ok(gladys.published.some((state) => state.text === 'Horaire indisponible'));
+  assert.equal(calls.length, 0);
 });
