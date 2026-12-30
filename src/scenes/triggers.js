@@ -70,27 +70,34 @@ export function clearSceneMemory() {
 const isCount = (value) => Number.isFinite(value);
 
 /**
+ * What a departure is followed by: its passage on the timetable (`passageKey`
+ * in src/api/transitous.js), which tells today's run of a trip from
+ * tomorrow's; its trip in the real-time feeds, read once per trip.
+ */
+const followedBy = (departure) => departure.passage ?? departure.tripId;
+
+/**
  * The thresholds each bus of a stop crossed between two reads.
  *
  * Unlike a feed that only gives countdowns, GTFS-Realtime identifies the trip:
- * a bus is followed by its trip_id, so the next bus of the same route taking
+ * a bus is followed by its trip (see `followedBy`), so the next bus of the same route taking
  * the place of the one that just left is never mistaken for a crossing. Every
  * mark crossed fires, not only the closest one: a stop read every five minutes
  * can go from 11 to 4 in one step, and a scene waiting for "10" is as entitled
  * to run as one waiting for "5". A trip absent from the previous read is not
  * followed yet — it appeared, it did not approach.
  *
- * @param {{ tripId?: string, route: string, minutes: number }[]} previous
- * @param {{ tripId?: string, route: string, minutes: number }[]} current
+ * @param {{ passage?: string, tripId?: string, route: string, minutes: number }[]} previous
+ * @param {{ passage?: string, tripId?: string, route: string, minutes: number }[]} current
  * @returns {{ departure: object, threshold: number }[]}
  */
 export function departureCrossings(previous, current) {
   const before = new Map(
-    previous.filter((departure) => departure.tripId).map((d) => [d.tripId, d.minutes]),
+    previous.filter(followedBy).map((departure) => [followedBy(departure), departure.minutes]),
   );
   const crossings = [];
   for (const departure of current) {
-    const was = departure.tripId ? before.get(departure.tripId) : undefined;
+    const was = before.get(followedBy(departure));
     if (was === undefined) continue;
     for (const threshold of DEPARTURE_THRESHOLDS) {
       if (was > threshold && departure.minutes <= threshold) {

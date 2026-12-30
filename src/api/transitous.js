@@ -106,6 +106,19 @@ export function gtfsId(transitousId) {
 }
 
 /**
+ * One passage of a trip at the stop: the GTFS trip id, the service day (the
+ * date Transitous writes before it) and the scheduled time. The trip id alone
+ * is not enough: it runs again the next days (the RTC weekday trips), and a
+ * quiet stop lists several of them; a loop calls twice in one run.
+ * @param {unknown} transitousTripId
+ * @param {number} scheduled timestamp in milliseconds
+ */
+function passageKey(transitousTripId, scheduled) {
+  const serviceDay = /^(\d{8})_/.exec(String(transitousTripId ?? ''))?.[1] ?? '';
+  return `${gtfsId(transitousTripId)}|${serviceDay}|${scheduled}`;
+}
+
+/**
  * The label of the route of a Transitous stop time: the one of the stop table
  * for its route_id, else the names Transitous gives.
  * @param {object} entry
@@ -195,6 +208,7 @@ async function stopTimesAt(id, count, { code, ids }) {
         route,
         headsign: tidyHeadsign(entry.headsign, route),
         tripId: gtfsId(entry.tripId),
+        passage: passageKey(entry.tripId, Number.isFinite(scheduled) ? scheduled : at),
         time: Math.floor(at / 1000),
         realtime: entry.realTime === true,
         delaySeconds: Number.isFinite(scheduled) ? Math.round((at - scheduled) / 1000) : 0,
@@ -305,7 +319,7 @@ async function stopEntries(code, { count, now }) {
  *
  * @param {string} code the stop code of the sign
  * @param {{ count?: number, now?: number }} [options]
- * @returns {Promise<{ route: string, headsign: string, tripId: string, time: number,
+ * @returns {Promise<{ route: string, headsign: string, tripId: string, passage: string, time: number,
  *   realtime: boolean, delaySeconds: number }[]>}
  */
 export async function stopTimes(code, { count = 10, now = Date.now() } = {}) {
@@ -428,6 +442,7 @@ export async function scheduledDepartures(stop, { now = Date.now() } = {}) {
       route: departure.route,
       headsign: departure.headsign,
       tripId: departure.tripId,
+      passage: departure.passage,
       time: departure.time,
       minutes: Math.max(0, Math.floor((departure.time - nowSeconds) / 60)),
       delaySeconds: departure.delaySeconds,

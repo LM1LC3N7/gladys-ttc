@@ -18,6 +18,7 @@ the notes of the version's GitHub Release.
 - Subway and LRT platforms: the evening before a new timetable, "Timetable unavailable" instead of the first train of the next morning (a gap over 8 hours, was 10).
 - Scene action "Read the next departures": when the timetable is unavailable it succeeds, with the summary "Timetable unavailable" and empty numbers (`count` is 0 only when no departure is coming).
 - A stop the timetable service does not find is looked for again at the next refresh, then every 15 minutes.
+- "Departure approaching" trigger: a subway trip listed twice (today and tomorrow) can no longer fire it at every refresh.
 - The status line names the routes of your stop filters that are not in the TTC route list.
 
 ## [0.1.5] - 2026-12-10

@@ -6,7 +6,13 @@ import { test, beforeEach, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { createFakeGladys } from './helpers/fakeGladys.js';
 import { restoreFetch, stubFetch } from './helpers/stubFetch.js';
-import { alertsFeed, lineAlert, PREDICTIONS_PATH, predictionsFeed } from './helpers/fixtures.js';
+import {
+  alertsFeed,
+  lineAlert,
+  PREDICTIONS_PATH,
+  predictionsFeed,
+  stopTimesPayload,
+} from './helpers/fixtures.js';
 import { normalizeConfig } from '../src/config.js';
 import { pollDevice } from '../src/devices/index.js';
 import { clearPollSchedule } from '../src/devices/pollSchedule.js';
@@ -140,6 +146,36 @@ test('the departure trigger carries the stop device and the threshold as a strin
       },
     },
   ]);
+});
+
+test('the same trip tomorrow, or twice in one run: one event per threshold and passage', async (t) => {
+  const START = Date.UTC(2027, 0, 5, 11);
+  const stops = normalizeConfig({ stops: '13816', language: 'fr' });
+  const thresholds = async (days, minutes) => {
+    clearSceneMemory();
+    clearStateCache();
+    const gladys = createFakeGladys();
+    const payload = stopTimesPayload(
+      START,
+      minutes.map((wait) => ({ minutes: wait, stopId: '13816', routeId: '1' })),
+    );
+    // The trip ids as Transitous writes them.
+    payload.stopTimes.forEach((entry, index) => {
+      entry.tripId = `${days[index]}_06:02_ca-on-TTC_51377312`;
+    });
+    stubFetch({ '/v5/stoptimes': payload });
+    for (let minute = 0; minute <= 17; minute += 1) {
+      t.mock.timers.reset();
+      t.mock.timers.enable({ apis: ['Date'], now: START + minute * 60_000 });
+      clearPollSchedule();
+      await pollDevice(gladys, { external_id: 'transit-stop:13816' }, stops);
+    }
+    restoreFetch();
+    return gladys.sceneEvents.map(({ data }) => data.threshold);
+  };
+  const once = ['15', '10', '5', '3', '2', '1'];
+  assert.deepEqual(await thresholds(['20270105', '20270106'], [17.5, 1457.5]), once);
+  assert.deepEqual(await thresholds(['20270105', '20270105'], [17.5, 47.5]), once);
 });
 
 test('scene action get_next_departures reads now and filters by route', async () => {
