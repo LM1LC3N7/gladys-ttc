@@ -10,6 +10,8 @@ the notes of the version's GitHub Release.
 
 ## [Unreleased]
 
+## [0.1.9] - 2026-12-31
+
 ### Fixed
 
 - A vehicle that left while the TTC was not answering is no longer announced when it answers again.
@@ -123,7 +125,8 @@ the notes of the version's GitHub Release.
 - Stop search by name or number, in the stop list shipped with the image.
 - Dashboard widgets, scene triggers and scene actions (Gladys 5.1.0+).
 
-[Unreleased]: https://github.com/LM1LC3N7/gladys-ttc/compare/v0.1.8...HEAD
+[Unreleased]: https://github.com/LM1LC3N7/gladys-ttc/compare/v0.1.9...HEAD
+[0.1.9]: https://github.com/LM1LC3N7/gladys-ttc/compare/v0.1.8...v0.1.9
 [0.1.8]: https://github.com/LM1LC3N7/gladys-ttc/compare/v0.1.7...v0.1.8
 [0.1.7]: https://github.com/LM1LC3N7/gladys-ttc/compare/v0.1.6...v0.1.7
 [0.1.6]: https://github.com/LM1LC3N7/gladys-ttc/compare/v0.1.5...v0.1.6
