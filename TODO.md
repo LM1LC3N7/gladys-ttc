@@ -12,6 +12,8 @@ Next patch: retry once an event Gladys refuses (rule 3 of _lots/lot33/regle-scen
 - `Retry-After` is not read: a source is asked as usual for 5 minutes, then after 2, 4 and 5 minutes.
 - Bike stations keep their last counts during a failure: a count has no "unknown" value.
 
+Next patch: pollSchedule.js dates the failures on the wall clock, outage.js on the monotonic one (src/devices/pollSchedule.js:96)
+
 ## Decisions
 
 - **"Departure approaching" (2026-12-31)**: `src/scenes/triggers.js` follows a
