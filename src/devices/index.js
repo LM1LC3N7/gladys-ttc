@@ -175,12 +175,14 @@ export async function pollDevice(gladys, device, config) {
   try {
     reading = await blueprint.onPoll(gladys, config);
   } catch (err) {
-    readFailed(blueprint.key, intervalMs);
     if (err instanceof PublishError) {
-      // The source did answer: only Gladys is asked again, a minute later at most.
+      // The source did answer: only Gladys is asked again, a minute later at most,
+      // even after a long outage (whose failures are forgotten first).
       readSucceeded(blueprint.key);
+      readFailed(blueprint.key, intervalMs);
       recordReadSuccess(blueprint.key);
     } else {
+      readFailed(blueprint.key, intervalMs);
       await showOutage(gladys, blueprint, config, err);
     }
     throw err;

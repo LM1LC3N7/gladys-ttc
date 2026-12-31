@@ -380,6 +380,36 @@ test('Gladys refusing the states is no outage of the TTC', async () => {
   assert.deepEqual(outageOf([STOP]).keys, []);
 });
 
+test('Gladys refusing the first good read after a long outage is asked again a minute later', async (t) => {
+  const gladys = createFakeGladys();
+  const accept = gladys.publishStates;
+  const slow = { ...config, departures_poll_frequency: 600 };
+  let backAt;
+  let publishedAt;
+  for (let minute = 0; minute <= 30 && publishedAt === undefined; minute += 1) {
+    t.mock.timers.reset();
+    t.mock.timers.enable({ apis: ['Date'], now: START + minute * MINUTE });
+    const down = minute < 12;
+    // Gladys refuses the first good answer only.
+    gladys.publishStates = async (...args) => {
+      if (!down && backAt === undefined) {
+        backAt = minute;
+        throw new Error('Gladys is restarting');
+      }
+      return accept(...args);
+    };
+    const calls = stubFetch({ [PREDICTIONS_PATH]: down ? RESTARTING : bus(60 - minute) });
+    clearRealtimeCache();
+    const read = await pollDevice(gladys, { external_id: STOP }, slow).then(
+      () => 'ok',
+      () => 'failed',
+    );
+    if (!down && calls.length > 0 && read === 'ok') publishedAt = minute;
+  }
+  assert.ok(backAt >= 12);
+  assert.equal(publishedAt, backAt + 1);
+});
+
 test('Gladys refusing the states for long is asked again every minute, and nothing is late after', async (t) => {
   const gladys = createFakeGladys();
   const accept = gladys.publishStates;
