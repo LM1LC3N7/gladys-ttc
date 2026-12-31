@@ -4,3 +4,12 @@
 
 - Migration review minors: see `_lots/migration-reviews/w12-gladys-ttc-r1.md`.
 - Official logo (rule of Louis 2026-12-05): forbidden (no earlier brand decision was found in this TODO.md). https://www.ttc.ca/transparency-and-accountability/policies/web-site-terms-and-conditions-of-use: "You are not permitted to use or display any of these trademarks without the prior written consent of the TTC". Owner read there: Toronto Transit Commission.
+
+## Decisions
+
+- **"Departure approaching" (2026-12-31)**: `src/scenes/triggers.js` follows a
+  passage: one run, its calls less than 10 minutes apart when the code covers
+  several stops. The memory is lost at a restart. An event Gladys refuses is not
+  sent again. NextBus gives no rank: the times tell the calls of a loop apart. A
+  bus due, gone from the feed, then back more than 10 minutes later is taken for
+  a second call.

@@ -45,17 +45,63 @@ beforeEach(() => {
 });
 afterEach(() => restoreFetch());
 
-const bus = (tripId, minutes, route = '114') => ({ tripId, route, minutes });
+const NOW = Date.UTC(2027, 0, 5, 11) / 1000;
+const bus = (run, minutes) => ({
+  run,
+  passage: run,
+  route: 'R',
+  minutes,
+  time: NOW + minutes * 60,
+});
 
-test('a bus is followed by its trip: every threshold it crosses fires once', () => {
-  assert.deepEqual(
-    departureCrossings([bus('A', 11)], [bus('A', 4)]).map((crossing) => crossing.threshold),
-    [5, 10],
+/** The thresholds that fire, read after read. */
+const crossed = (...boards) => {
+  const passages = [];
+  return boards.map((board) =>
+    departureCrossings(passages, board, NOW).map(({ threshold }) => threshold),
   );
+};
+
+test('a bus is followed by its passage: every threshold it crosses fires once', () => {
+  assert.deepEqual(crossed([bus('A', 11)], [bus('A', 4)]), [[], [5, 10]]);
+  assert.deepEqual(crossed([bus('A', 6)], [bus('A', 5)]), [[], [5]]);
   // The next bus taking the place of the one that left is not a crossing.
-  assert.deepEqual(departureCrossings([bus('A', 1)], [bus('B', 9)]), []);
-  // A bus appearing on the board did not approach.
-  assert.deepEqual(departureCrossings([], [bus('A', 2)]), []);
+  assert.deepEqual(crossed([bus('A', 1)], [bus('B', 9)]), [[], []]);
+  // A bus appearing on the board did not approach; put off, then it does.
+  assert.deepEqual(crossed([], [bus('A', 2)], [bus('A', 4)], [bus('A', 3)]), [[], [], [], [3]]);
+  // Without a trip it cannot be followed.
+  assert.deepEqual(crossed([bus(undefined, 11)], [bus(undefined, 4)]), [[], []]);
+});
+
+test('an estimate going back and forth, or missing once, is one bus', () => {
+  assert.deepEqual(crossed([bus('A', 6)], [bus('A', 5)], [bus('A', 6)], [bus('A', 5)]), [
+    [],
+    [5],
+    [],
+    [],
+  ]);
+  assert.deepEqual(crossed([bus('A', 6)], [], [bus('A', 4)]), [[], [], [5]]);
+});
+
+test('the same trip on another day is another bus', () => {
+  const at = (minutes, now) => ({ ...bus('A', minutes), time: now + minutes * 60 });
+  const passages = [];
+  const read = (now, ...minutes) =>
+    departureCrossings(
+      passages,
+      minutes.map((wait) => at(wait, now)),
+      now,
+    ).map(({ threshold }) => threshold);
+  // Today's and tomorrow's, listed together.
+  assert.deepEqual(read(NOW, 6, 1446), []);
+  assert.deepEqual(read(NOW + 60, 5, 1445), [5]);
+  assert.deepEqual(read(NOW + 120, 4, 1444), []);
+  assert.equal(passages.length, 2);
+  // A day later, tomorrow's is the one that approached.
+  assert.deepEqual(read(NOW + 86_400, 6), [10, 15]);
+  assert.deepEqual(read(NOW + 86_460, 5), [5]);
+  // The one of the day before is forgotten.
+  assert.equal(passages.length, 1);
 });
 
 test('line events: one per line whose status changed, unknown is a hole', () => {
