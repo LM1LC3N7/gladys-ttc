@@ -64,7 +64,7 @@ const previousReadings = new Map();
 
 /**
  * Forget the previous reading of one device: the next one starts afresh
- * (a device in outage, src/devices/outage.js). A stop keeps the thresholds
+ * (a stop in a long outage, src/devices/outage.js). A stop keeps the thresholds
  * already fired: the same bus is not announced twice.
  * @param {string} key the blueprint key
  */

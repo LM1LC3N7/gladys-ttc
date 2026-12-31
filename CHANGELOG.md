@@ -25,12 +25,14 @@ the notes of the version's GitHub Release.
   "No upcoming departure", 999 and `count` 0, and could start a scene waiting for no departure. "Read the
   next departures" now fails in that case.
 - The same for the subway and LRT status: an answer without the alerts no longer reads "Normal".
-- When a stop or the line status cannot be read three times in a row, or for 5 minutes, the last values no
-  longer stay on screen: the stop reads "No data right now: departures unknown." and 999, the lines
-  "Unknown", and the configuration page says so. A shorter failure changes nothing.
-- After such a failure, "Departure approaching" does not announce late the thresholds crossed meanwhile,
-  and "Line status changed" does not compare the status with the one from before.
-- A source that keeps failing is asked less and less often, every 5 minutes at most.
+- When a stop or the line status cannot be read for about 3 minutes, three times in a row at least, the
+  last values no longer stay on screen: the stop reads "No data right now: departures unknown." and 999,
+  the lines "Unknown", and the configuration page says so. A shorter failure changes nothing.
+- After a failure of more than 5 minutes, "Departure approaching" does not announce late the thresholds
+  crossed meanwhile. "Line status changed" still starts, once, for a line that went down or came back
+  during a failure, at the first good read.
+- A source that has failed for 5 minutes is asked less and less often, down to once every 5 minutes. A
+  Gladys that does not take the values (it is restarting) does not count as a failure of the TTC.
 - A stop with two numbers shows one departure, not two, for a bus listed under both.
 
 ## [0.1.7] - 2026-12-31

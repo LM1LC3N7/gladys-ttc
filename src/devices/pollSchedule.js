@@ -18,6 +18,8 @@
 // returns without touching the network.
 // -----------------------------------------------------------------------------
 
+import { LONG_FAILURE_MS } from './outage.js';
+
 /** @type {Map<string, number>} last read timestamp, per device key. */
 const lastReads = new Map();
 
@@ -60,24 +62,27 @@ export function dueForRead(key, intervalMs, now = Date.now()) {
 // interval already shorter than this is simply kept.
 export const RETRY_AFTER_FAILURE_MS = 60_000;
 
-/** Failures in a row before the wait grows: a short failure is retried as usual. */
-const PATIENT_FAILURES = 2;
 /** The longest wait between two tries: a source back is seen within 5 minutes. */
 export const MAX_RETRY_MS = 5 * 60_000;
 
 /**
- * The wait after a failed read: a minute (or the interval, when shorter) after
- * the first two in a row, then 2, 4 and 5 minutes.
+ * The wait after a failed read: a minute (or the interval, when shorter) while the
+ * failure is short, then 2, 4 and 5 minutes.
  *
  * @param {number} intervalMs configured refresh interval, in milliseconds
- * @param {number} failures the failures in a row, this one included
+ * @param {number} lateFailures the failures since the reads have failed for
+ *   LONG_FAILURE_MS, this one included (0: a short failure)
  */
-export function retryDelayMs(intervalMs, failures) {
-  if (failures <= PATIENT_FAILURES) return Math.min(intervalMs, RETRY_AFTER_FAILURE_MS);
-  return Math.min(MAX_RETRY_MS, RETRY_AFTER_FAILURE_MS * 2 ** (failures - PATIENT_FAILURES));
+export function retryDelayMs(intervalMs, lateFailures) {
+  if (lateFailures === 0) return Math.min(intervalMs, RETRY_AFTER_FAILURE_MS);
+  return Math.min(MAX_RETRY_MS, RETRY_AFTER_FAILURE_MS * 2 ** lateFailures);
 }
 
-/** @type {Map<string, number>} failed reads in a row, per blueprint key. */
+/**
+ * The reads failing in a row, per blueprint key: when the first one did, and how
+ * many have since LONG_FAILURE_MS.
+ * @type {Map<string, { since: number, late: number }>}
+ */
 const failuresInARow = new Map();
 
 /**
@@ -88,11 +93,12 @@ const failuresInARow = new Map();
  * @param {number} [now] injectable clock, for tests
  */
 export function readFailed(key, intervalMs, now = Date.now()) {
-  const failures = (failuresInARow.get(key) ?? 0) + 1;
-  failuresInARow.set(key, failures);
+  const failing = failuresInARow.get(key) ?? { since: now, late: 0 };
+  if (now - failing.since >= LONG_FAILURE_MS) failing.late += 1;
+  failuresInARow.set(key, failing);
   // Date the read so that `dueForRead` says yes after that wait, with the same
   // tolerance as a regular tick.
-  lastReads.set(key, now - (intervalMs - retryDelayMs(intervalMs, failures)) * TOLERANCE_RATIO);
+  lastReads.set(key, now - (intervalMs - retryDelayMs(intervalMs, failing.late)) * TOLERANCE_RATIO);
 }
 
 /**

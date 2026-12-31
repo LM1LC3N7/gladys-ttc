@@ -204,6 +204,26 @@ test('an answer without the predictions is a failed read, never "no departure"',
   assert.deepEqual([none.stopTimes, none.unknownStop], [[], false]);
 });
 
+test('a comment may follow the document, nothing else', () => {
+  const read = (end) => parseNextBusPredictions(`<body>\n${EMPTY}\n${end}`, '247') !== null;
+  for (const end of [
+    '</body>',
+    '</body >\n',
+    '</body><!-- web-7 -->',
+    '</body>\n<!-- a -->\n<!-- b\n> - c -->\n',
+    '</body><!---->',
+  ]) {
+    assert.equal(read(end), true, end);
+  }
+  for (const end of ['</bod', '</body', '</body><!-- web', '</body><!-- a --> b', '</body> b']) {
+    assert.equal(read(end), false, end);
+  }
+  // Refused at once: each comment ends in one place only.
+  const started = performance.now();
+  assert.equal(read(`</body>${'<!-- a -->'.repeat(28)}x`), false);
+  assert.ok(performance.now() - started < 1_000);
+});
+
 test('a renumbered stop with one number unread is unread, whatever the other says', async () => {
   const [stop] = normalizeConfig({ stops: '3765' }).watched.stops;
   const down = NO_ANSWERS['a server restarting'];

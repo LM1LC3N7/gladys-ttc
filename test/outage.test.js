@@ -3,7 +3,7 @@
 // scenes do, for a short failure and for a long one.
 // -----------------------------------------------------------------------------
 
-import { test, beforeEach, afterEach } from 'node:test';
+import { test, beforeEach, afterEach, mock } from 'node:test';
 import assert from 'node:assert/strict';
 import { GladysIntegration } from '@gladysassistant/integration-sdk';
 import { createFakeGladys } from './helpers/fakeGladys.js';
@@ -30,6 +30,7 @@ import { clearReadings } from '../src/devices/readings.js';
 import { stopRefreshLoop } from '../src/devices/refreshLoop.js';
 import {
   clearOutages,
+  LONG_FAILURE_MS,
   OUTAGE_AFTER_MS,
   outageOf,
   recordReadFailure,
@@ -71,8 +72,12 @@ const board = (gladys) =>
     last(gladys, `${STOP}:${key}`),
   );
 const UNKNOWN = [NO_DATA_SUMMARY.fr, NO_DEPARTURE_MINUTES, '', NO_DEPARTURE_MINUTES];
-/** Polled now, its interval elapsed: 'ok', or the error. */
+/** The monotonic clock, which moves by a minute at each poll. */
+let polls = 0;
+const realNow = performance.now.bind(performance);
+/** Polled a minute later, its interval elapsed: 'ok', or the error. */
 const poll = (gladys, external_id, settings = config) => {
+  polls += 1;
   clearPollSchedule();
   clearRealtimeCache();
   return pollDevice(gladys, { external_id }, settings).then(
@@ -102,40 +107,57 @@ function clearAll() {
   clearOutages();
   setOutageListener(null);
 }
-beforeEach(clearAll);
+beforeEach(() => {
+  clearAll();
+  mock.method(performance, 'now', () => realNow() + polls * MINUTE);
+});
 afterEach(() => {
+  mock.restoreAll();
   restoreFetch();
   stopRefreshLoop();
   clearAll();
 });
 
-test('an outage starts at the third failure in a row, or 5 minutes after the first', () => {
+test('an outage takes three failures in a row, and three minutes since the first', () => {
   const failure = (key, now) => recordReadFailure(key, null, now);
-  assert.deepEqual(failure('a', 0), { entered: false, inOutage: false });
-  assert.deepEqual(failure('a', 1), { entered: false, inOutage: false });
-  assert.deepEqual(failure('a', 2), { entered: true, inOutage: true });
-  assert.deepEqual(failure('a', 3), { entered: false, inOutage: true });
+  const no = { entered: false, inOutage: false, long: false };
+  // Every 30 seconds: a hole of a minute and a half, or of three, is not one.
+  for (let now = 0; now < 180_000; now += 30_000) assert.deepEqual(failure('a', now), no);
+  assert.deepEqual(failure('a', 180_000), { entered: true, inOutage: true, long: false });
+  assert.deepEqual(failure('a', LONG_FAILURE_MS - 1), {
+    entered: false,
+    inOutage: true,
+    long: false,
+  });
+  assert.deepEqual(failure('a', LONG_FAILURE_MS), { entered: false, inOutage: true, long: true });
 
+  // Two failures are not one, however far apart: the third is.
   failure('b', 0);
-  assert.equal(failure('b', OUTAGE_AFTER_MS - 1).inOutage, false);
-  // A good read in between starts the count again.
-  assert.equal(recordReadSuccess('b'), false);
-  failure('b', OUTAGE_AFTER_MS);
-  assert.equal(failure('b', OUTAGE_AFTER_MS + 1).inOutage, false);
-  failure('c', 0);
-  assert.equal(failure('c', OUTAGE_AFTER_MS).entered, true);
+  assert.deepEqual(failure('b', LONG_FAILURE_MS), no);
+  assert.deepEqual(failure('b', LONG_FAILURE_MS + 1), {
+    entered: true,
+    inOutage: true,
+    long: true,
+  });
+  // A tick may be a little early, and a good read starts the count again.
+  for (const now of [0, 1]) failure('c', now);
+  assert.equal(failure('c', OUTAGE_AFTER_MS - 1).inOutage, false);
+  assert.equal(recordReadSuccess('c'), false);
+  for (const now of [0, 1]) failure('c', OUTAGE_AFTER_MS + now);
+  assert.equal(failure('c', 2 * OUTAGE_AFTER_MS - 1).inOutage, false);
+  assert.equal(failure('c', 2 * OUTAGE_AFTER_MS).entered, true);
 
-  assert.deepEqual(outageOf(['a', 'b', 'c', 'd']).keys, ['a', 'c']);
+  assert.deepEqual(outageOf(['a', 'b', 'c', 'd']).keys, ['a', 'b', 'c']);
   assert.equal(recordReadSuccess('a'), true);
   assert.deepEqual(outageOf(['a']).keys, []);
 });
 
-test('the wait between two failed reads grows to 5 minutes, and starts again after a good one', () => {
+test('the wait between two failed reads grows after 5 minutes, and starts again after a good one', () => {
   const delays = (intervalMs) =>
-    [1, 2, 3, 4, 5, 50].map((failures) => retryDelayMs(intervalMs, failures) / 1000);
-  assert.deepEqual(delays(30_000), [30, 30, 120, 240, 300, 300]);
-  assert.deepEqual(delays(MINUTE), [60, 60, 120, 240, 300, 300]);
-  assert.deepEqual(delays(10 * MINUTE), [60, 60, 120, 240, 300, 300]);
+    [0, 1, 2, 3, 50].map((late) => retryDelayMs(intervalMs, late) / 1000);
+  assert.deepEqual(delays(30_000), [30, 120, 240, 300, 300]);
+  assert.deepEqual(delays(MINUTE), [60, 120, 240, 300, 300]);
+  assert.deepEqual(delays(10 * MINUTE), [60, 120, 240, 300, 300]);
 
   // The minutes at which a device ticking every minute is read.
   const reads = (intervalMs, minutes, works = () => false) => {
@@ -150,11 +172,11 @@ test('the wait between two failed reads grows to 5 minutes, and starts again aft
     }
     return at;
   };
-  assert.deepEqual(reads(MINUTE, 20), [0, 1, 2, 4, 8, 13, 18]);
-  assert.deepEqual(reads(10 * MINUTE, 20), [0, 1, 2, 4, 8, 13, 18]);
+  assert.deepEqual(reads(MINUTE, 24), [0, 1, 2, 3, 4, 5, 7, 11, 16, 21]);
+  assert.deepEqual(reads(10 * MINUTE, 24), [0, 1, 2, 3, 4, 5, 7, 11, 16, 21]);
   assert.deepEqual(
-    reads(MINUTE, 10, (minute) => minute === 4),
-    [0, 1, 2, 4, 5, 6, 7, 9],
+    reads(MINUTE, 16, (minute) => minute === 7),
+    [0, 1, 2, 3, 4, 5, 7, 8, 9, 10, 11, 12, 13, 15],
   );
 });
 
@@ -172,8 +194,9 @@ for (const [kind, down] of Object.entries(DOWN)) {
 
     stubFetch({ [PREDICTIONS_PATH]: down });
     const published = gladys.published.length;
-    assert.ok((await poll(gladys, STOP)) instanceof RealtimeApiError);
-    assert.ok((await poll(gladys, STOP)) instanceof RealtimeApiError);
+    for (let i = 0; i < 3; i += 1) {
+      assert.ok((await poll(gladys, STOP)) instanceof RealtimeApiError);
+    }
     assert.equal(gladys.published.length, published, 'nothing is published by a short failure');
     assert.equal(reports, 0);
 
@@ -202,7 +225,7 @@ for (const [kind, down] of Object.entries(DOWN)) {
     );
   });
 
-  test(`${kind}: scenes, minute by minute, with a short then a long hole`, async (t) => {
+  test(`${kind}: scenes, minute by minute, with short then long holes`, async (t) => {
     const due = START + 20 * MINUTE;
     const run = async (isDown) => {
       clearAll();
@@ -221,14 +244,20 @@ for (const [kind, down] of Object.entries(DOWN)) {
     };
     const all = ['15', '10', '5', '3', '2', '1'];
     assert.deepEqual((await run(() => false)).fired, all);
-    // Two failed reads, over a threshold: nothing lost, nothing repeated, no 999.
-    const short = await run((minute) => minute === 9 || minute === 10);
+    // Three failed reads, over a threshold: nothing lost, nothing repeated, no 999.
+    const short = await run((minute) => minute >= 9 && minute <= 11);
     assert.deepEqual(short.fired, all);
     assert.ok(!short.minutesShown.slice(0, 20).includes(NO_DEPARTURE_MINUTES));
+    // Up to five: the values are unknown meanwhile, and nothing is lost either.
+    const longer = await run((minute) => minute >= 7 && minute <= 11);
+    assert.deepEqual(longer.fired, all);
+    assert.deepEqual(
+      longer.minutesShown.slice(6, 13).map((value) => value === NO_DEPARTURE_MINUTES),
+      [false, false, false, false, true, true, false],
+    );
     // A long one: what was crossed in the hole is not announced late, nor the rest twice.
     const long = await run((minute) => minute >= 6 && minute <= 11);
     assert.deepEqual(long.fired, ['15', '5', '3', '2', '1']);
-    assert.equal(long.minutesShown[8], NO_DEPARTURE_MINUTES);
   });
 }
 
@@ -264,19 +293,41 @@ test('alerts that are not alerts are not "Normal", and a long outage is "Unknown
       return true;
     });
   }
-  await poll(gladys, LINES);
-  await poll(gladys, LINES);
+  for (let i = 0; i < 3; i += 1) await poll(gladys, LINES);
   assert.equal(last(gladys, status), 'Perturbé');
   await poll(gladys, LINES);
   assert.equal(last(gladys, status), 'Inconnu');
   assert.equal(last(gladys, `${LINES}:line_line1_message`), '');
   assert.equal(last(gladys, `${LINES}:line_line6_status`), 'Inconnu');
 
-  // The hole hides when the line went back to normal: no event.
-  stubFetch({ [ALERTS]: alertsFeed([]) });
-  await poll(gladys, LINES);
-  assert.equal(last(gladys, status), 'Normal');
   assert.deepEqual(gladys.sceneEvents, []);
+});
+
+test('a line that changes during an outage is announced once, at the first good read', async () => {
+  const disrupted = alertsFeed([lineAlert('line1')]);
+  const normal = alertsFeed([]);
+  for (const [before, after, expected] of [
+    [normal, disrupted, ['line1 disrupted']],
+    [disrupted, normal, ['line1 restored']],
+    [disrupted, disrupted, []],
+    [normal, normal, []],
+  ]) {
+    for (const failures of [4, 30]) {
+      clearAll();
+      const gladys = createFakeGladys();
+      stubFetch({ [ALERTS]: before });
+      await poll(gladys, LINES);
+      stubFetch({ [ALERTS]: { status: 500, body: '' } });
+      for (let i = 0; i < failures; i += 1) await poll(gladys, LINES);
+      assert.equal(last(gladys, `${LINES}:line_line1_status`), 'Inconnu');
+      stubFetch({ [ALERTS]: after });
+      for (let i = 0; i < 3; i += 1) await poll(gladys, LINES);
+      assert.deepEqual(
+        gladys.sceneEvents.map(({ data }) => `${data.line} ${data.event}`),
+        expected,
+      );
+    }
+  }
 });
 
 test('a bike station keeps its counts and its events through a failure', async () => {
@@ -317,7 +368,38 @@ test('Gladys refusing the states is no outage of the TTC', async () => {
   assert.deepEqual(outageOf([STOP]).keys, []);
   // Refusing the unknown states does not hide why the read failed.
   stubFetch({ [PREDICTIONS_PATH]: RESTARTING });
-  for (let i = 0; i < 4; i += 1) assert.ok((await poll(gladys, STOP)) instanceof RealtimeApiError);
+  for (let i = 0; i < 5; i += 1) assert.ok((await poll(gladys, STOP)) instanceof RealtimeApiError);
+  assert.deepEqual(outageOf([STOP]).keys, [STOP]);
+  // The TTC answers again: its outage is over, whatever Gladys does.
+  stubFetch({ [PREDICTIONS_PATH]: bus(2) });
+  assert.ok((await poll(gladys, STOP)) instanceof PublishError);
+  assert.deepEqual(outageOf([STOP]).keys, []);
+  // And the failures are counted from there.
+  stubFetch({ [PREDICTIONS_PATH]: RESTARTING });
+  for (let i = 0; i < 3; i += 1) await poll(gladys, STOP);
+  assert.deepEqual(outageOf([STOP]).keys, []);
+});
+
+test('Gladys refusing the states for long is asked again every minute, and nothing is late after', async (t) => {
+  const gladys = createFakeGladys();
+  const accept = gladys.publishStates;
+  const refuse = async () => {
+    throw new Error('Gladys is restarting');
+  };
+  // Every 10 minutes: only a failure brings the next read forward.
+  const slow = { ...config, departures_poll_frequency: 600 };
+  const readAt = [];
+  for (let minute = 0; minute <= 25; minute += 1) {
+    t.mock.timers.reset();
+    t.mock.timers.enable({ apis: ['Date'], now: START + minute * MINUTE });
+    gladys.publishStates = minute < 12 ? refuse : accept;
+    // Every minute, a new number to publish.
+    const calls = stubFetch({ [PREDICTIONS_PATH]: bus(60 - minute) });
+    clearRealtimeCache();
+    await pollDevice(gladys, { external_id: STOP }, slow).catch(() => {});
+    if (calls.length > 0) readAt.push(minute);
+  }
+  assert.deepEqual(readAt, [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 21]);
 });
 
 test('the poll path waits longer and longer, and reads as usual once the TTC is back', async (t) => {
@@ -332,7 +414,7 @@ test('the poll path waits longer and longer, and reads as usual once the TTC is 
     await pollDevice(gladys, { external_id: STOP }, config).catch(() => {});
     if (calls.length > 0) readAt.push(minute);
   }
-  assert.deepEqual(readAt, [0, 1, 2, 4, 8, 13, 14, 15, 16, 17, 18, 19, 21]);
+  assert.deepEqual(readAt, [0, 1, 2, 3, 4, 5, 7, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21]);
 });
 
 test('the status line: which devices are down, why, and what is left to add', async () => {
@@ -340,7 +422,7 @@ test('the status line: which devices are down, why, and what is left to add', as
   gladys.devices = [device(STOP), device(LINES)];
   stubFetch({ [PREDICTIONS_PATH]: RESTARTING, [ALERTS]: { status: 500, body: '' } });
   const fail = async (external_id) => {
-    for (let i = 0; i < 3; i += 1) await poll(gladys, external_id);
+    for (let i = 0; i < 4; i += 1) await poll(gladys, external_id);
     return describeStatus(gladys, config);
   };
   assert.match(describeStatus(gladys, config).message.fr, /^Connecté\./);
@@ -372,7 +454,7 @@ test('the status line: which devices are down, why, and what is left to add', as
   // Two of three down.
   const more = normalizeConfig({ stops: '247, 10935', language: 'fr' });
   gladys.devices = [device(STOP), device('transit-stop:10935'), device(LINES)];
-  for (let i = 0; i < 3; i += 1) await poll(gladys, STOP, more);
+  for (let i = 0; i < 4; i += 1) await poll(gladys, STOP, more);
   const two = describeStatus(gladys, more);
   assert.equal(two.connected, true);
   assert.match(two.message.en, /again\. 2 devices show “/);
@@ -404,7 +486,7 @@ test('the entry point reports an outage, and a new configuration forgets it', as
   });
   Object.assign(process.env, env);
   await import('../index.js');
-  for (let i = 0; i < 3; i += 1) recordReadFailure(STOP, null);
+  for (let i = 0; i < 3; i += 1) recordReadFailure(STOP, null, i * 2 * MINUTE);
   assert.equal(reports.length, 1);
   await handlers.config({ stops: '247' });
   assert.deepEqual(outageOf([STOP]).keys, []);

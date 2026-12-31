@@ -107,8 +107,9 @@ export function parseNextBusPredictions(xml, code) {
   if (/<Error\b[^>]*>\s*stopId\b[^<]*\bis not (a )?valid\b/.test(text)) {
     return { timestamp: undefined, stopTimes: [], unknownStop: true };
   }
-  // Read whole, or not at all: the document ends with </body>.
-  if (!/<predictions\b/.test(text) || !/<\/body>\s*$/.test(text) || /<Error\b/.test(text)) {
+  // Read whole, or not at all: the document ends with </body>, and maybe a comment.
+  const whole = /<\/body\s*>(?:\s|<!--(?:(?!-->)[^])*-->)*$/.test(text);
+  if (!/<predictions\b/.test(text) || !whole || /<Error\b/.test(text)) {
     return null;
   }
   const stopTimes = [];

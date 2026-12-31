@@ -176,7 +176,13 @@ export async function pollDevice(gladys, device, config) {
     reading = await blueprint.onPoll(gladys, config);
   } catch (err) {
     readFailed(blueprint.key, intervalMs);
-    if (!(err instanceof PublishError)) await showOutage(gladys, blueprint, config, err);
+    if (err instanceof PublishError) {
+      // The source did answer: only Gladys is asked again, a minute later at most.
+      readSucceeded(blueprint.key);
+      recordReadSuccess(blueprint.key);
+    } else {
+      await showOutage(gladys, blueprint, config, err);
+    }
     throw err;
   }
   readSucceeded(blueprint.key);
@@ -197,10 +203,10 @@ export async function pollDevice(gladys, device, config) {
  * Count a failed read and, once the device is in outage (src/devices/outage.js),
  * publish its "unknown" states: the last countdown must not stay on screen as if
  * it were current. Every failed read of the outage says it again, for a Gladys
- * that missed them; the state cache keeps the unchanged ones. The scene memory of
- * the device is dropped when the outage starts, so no event compares a reading
- * from before the hole with one after it. Never throws: the caller rethrows the
- * read error.
+ * that missed them; the state cache keeps the unchanged ones. A long outage drops
+ * the approaches a stop was following, so a bus is not announced minutes late. The
+ * status of the lines is kept: one that changed meanwhile is still news at the next
+ * good read. Never throws: the caller rethrows the read error.
  *
  * @param {object} gladys
  * @param {object} blueprint one without `outageStates` (a bike station, whose
@@ -210,12 +216,12 @@ export async function pollDevice(gladys, device, config) {
  */
 async function showOutage(gladys, blueprint, config, err) {
   if (!blueprint.outageStates) return;
-  const { entered, inOutage } = recordReadFailure(blueprint.key, err);
+  const { entered, inOutage, long } = recordReadFailure(blueprint.key, err);
   if (!inOutage) return;
   if (entered) {
     logger.warn(`${blueprint.key}: no good read for a while, its values are shown as unknown`);
-    forgetSceneReading(blueprint.key);
   }
+  if (long && blueprint.type === STOP_TYPE) forgetSceneReading(blueprint.key);
   try {
     const updates = changedStates(blueprint.outageStates(gladys, config));
     await publishDeviceStates(gladys, blueprint.deviceExternalId(gladys), updates);
