@@ -5,6 +5,8 @@
 - Migration review minors: see `_lots/migration-reviews/w12-gladys-ttc-r1.md`.
 - Official logo (rule of Louis 2026-12-05): forbidden (no earlier brand decision was found in this TODO.md). https://www.ttc.ca/transparency-and-accountability/policies/web-site-terms-and-conditions-of-use: "You are not permitted to use or display any of these trademarks without the prior written consent of the TTC". Owner read there: Toronto Transit Commission.
 
+Next patch: retry once an event Gladys refuses (rule 3 of _lots/lot33/regle-scenes.md); a restart forgets the thresholds already sent
+
 ## Decisions
 
 - **"Departure approaching" (2026-12-31)**: `src/scenes/triggers.js` follows a
