@@ -113,6 +113,18 @@ export function createLineStatusBlueprint() {
       return fetchLineStatus(config);
     },
 
+    /** Every line "unknown", no message, in an outage (src/devices/outage.js). */
+    outageStates(gladys, config) {
+      const ids = gladys.externalIds(DEVICE_TYPE, PLATFORM_ID);
+      return LINES.flatMap((line) => [
+        {
+          device_feature_external_id: ids.feature(statusFeatureKey(line.id)),
+          text: STATUS_LABELS[LINE_STATUS.UNKNOWN][config.language],
+        },
+        { device_feature_external_id: ids.feature(messageFeatureKey(line.id)), text: '' },
+      ]);
+    },
+
     async onPoll(gladys, config) {
       const ids = gladys.externalIds(DEVICE_TYPE, PLATFORM_ID);
       const status = await this.read(config);

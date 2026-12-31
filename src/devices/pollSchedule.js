@@ -60,19 +60,47 @@ export function dueForRead(key, intervalMs, now = Date.now()) {
 // interval already shorter than this is simply kept.
 export const RETRY_AFTER_FAILURE_MS = 60_000;
 
+/** Failures in a row before the wait grows: a short failure is retried as usual. */
+const PATIENT_FAILURES = 2;
+/** The longest wait between two tries: a source back is seen within 5 minutes. */
+export const MAX_RETRY_MS = 5 * 60_000;
+
 /**
- * Bring the next read of a device forward after a failed one.
+ * The wait after a failed read: a minute (or the interval, when shorter) after
+ * the first two in a row, then 2, 4 and 5 minutes.
+ *
+ * @param {number} intervalMs configured refresh interval, in milliseconds
+ * @param {number} failures the failures in a row, this one included
+ */
+export function retryDelayMs(intervalMs, failures) {
+  if (failures <= PATIENT_FAILURES) return Math.min(intervalMs, RETRY_AFTER_FAILURE_MS);
+  return Math.min(MAX_RETRY_MS, RETRY_AFTER_FAILURE_MS * 2 ** (failures - PATIENT_FAILURES));
+}
+
+/** @type {Map<string, number>} failed reads in a row, per blueprint key. */
+const failuresInARow = new Map();
+
+/**
+ * Plan the next read of a device after a failed one (`retryDelayMs`).
  *
  * @param {string} key stable device key (the blueprint key)
  * @param {number} intervalMs configured refresh interval, in milliseconds
  * @param {number} [now] injectable clock, for tests
  */
 export function readFailed(key, intervalMs, now = Date.now()) {
-  // Back-date the read so that `dueForRead` says yes RETRY_AFTER_FAILURE_MS
-  // from now (with the same tolerance as a regular tick), or after the
-  // regular interval when that one is shorter.
-  const head = Math.max(0, (intervalMs - RETRY_AFTER_FAILURE_MS) * TOLERANCE_RATIO);
-  lastReads.set(key, now - head);
+  const failures = (failuresInARow.get(key) ?? 0) + 1;
+  failuresInARow.set(key, failures);
+  // Date the read so that `dueForRead` says yes after that wait, with the same
+  // tolerance as a regular tick.
+  lastReads.set(key, now - (intervalMs - retryDelayMs(intervalMs, failures)) * TOLERANCE_RATIO);
+}
+
+/**
+ * A good read: the next failure is a first one again.
+ * @param {string} key stable device key (the blueprint key)
+ */
+export function readSucceeded(key) {
+  failuresInARow.delete(key);
 }
 
 /**
@@ -97,4 +125,5 @@ export function forgetRead(key) {
  */
 export function clearPollSchedule() {
   lastReads.clear();
+  failuresInARow.clear();
 }

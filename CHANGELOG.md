@@ -21,6 +21,17 @@ the notes of the version's GitHub Release.
   8183, 13916, 14523, 16092 and 16732): a device on the old number shows the departures of the new one.
 - A stop the TTC real time does not know reads "Timetable unavailable", not "No upcoming departure".
 - "Read the next departures" on such a stop gives that summary and empty numbers, not `count` 0.
+- An error, a web page or an answer empty or cut short from the TTC real time is a failed read. It read
+  "No upcoming departure", 999 and `count` 0, and could start a scene waiting for no departure. "Read the
+  next departures" now fails in that case.
+- The same for the subway and LRT status: an answer without the alerts no longer reads "Normal".
+- When a stop or the line status cannot be read three times in a row, or for 5 minutes, the last values no
+  longer stay on screen: the stop reads "No data right now: departures unknown." and 999, the lines
+  "Unknown", and the configuration page says so. A shorter failure changes nothing.
+- After such a failure, "Departure approaching" does not announce late the thresholds crossed meanwhile,
+  and "Line status changed" does not compare the status with the one from before.
+- A source that keeps failing is asked less and less often, every 5 minutes at most.
+- A stop with two numbers shows one departure, not two, for a bus listed under both.
 
 ## [0.1.7] - 2026-12-31
 

@@ -137,8 +137,9 @@ export const PREDICTIONS_PATH = new URL(NETWORK.realtime.stopFeed.url('0')).path
 
 /**
  * The NextBus API answering for the stop asked: each departure is
- * `{ stopId, routeId, tripId, time (POSIX seconds), headsign?, departure? }`.
- * A stop with no departure gets the empty answer of a known stop.
+ * `{ stopId, routeId, tripId, time (POSIX seconds), headsign?, departure?, vehicle? }`.
+ * A stop with no departure gets the empty answer of a known stop, as read on
+ * the real API (stop 10827).
  * @param {object[]} departures
  */
 export function predictionsFeed(departures) {
@@ -154,9 +155,9 @@ export function predictionsFeed(departures) {
       const headsign = list[0].headsign ?? `East - ${route} Main &amp; Front towards Somewhere`;
       const predictions = list
         .map(
-          ({ time, tripId, departure }) =>
+          ({ time, tripId, departure, vehicle }) =>
             `<prediction epochTime="${time * 1000}" seconds="0" minutes="0" ` +
-            `isDeparture="${departure ? 'true' : 'false'}" tripTag="${tripId}" />`,
+            `isDeparture="${departure ? 'true' : 'false'}" ${vehicle ? `vehicle="${vehicle}" ` : ''}tripTag="${tripId}" />`,
         )
         .join('\n');
       return (
@@ -164,6 +165,12 @@ export function predictionsFeed(departures) {
         `<direction title="${headsign}">\n${predictions}\n</direction>\n</predictions>`
       );
     });
+    if (blocks.length === 0) {
+      blocks.push(
+        '<predictions routeTag="114" stopTitle="Stop" stopTag="1" ' +
+          'dirTitleBecauseNoPredictions="West - 114 Queens Quay East">\n</predictions>',
+      );
+    }
     return `<?xml version="1.0" encoding="utf-8" ?>\n<body copyright="TTC">\n${blocks.join('\n')}\n</body>\n`;
   };
 }

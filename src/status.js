@@ -8,11 +8,13 @@
 //   1. nothing to show yet: locate the house in Gladys, or type a stop code;
 //   2. devices waiting: open the Discovery tab and press "Add";
 //   3. everything added: what is watched, and what an operator key would add.
+// A source that has not answered for a while comes before 2 and 3.
 //
 // Each message fits in a couple of lines of the Configuration screen.
 // -----------------------------------------------------------------------------
 
-import { buildDiscoveredDevices } from './devices/index.js';
+import { buildBlueprints, buildDiscoveredDevices } from './devices/index.js';
+import { outageOf } from './devices/outage.js';
 import { DEVICE_TYPE as STOP_TYPE } from './devices/stop.js';
 import { DEVICE_TYPE as BIKE_TYPE } from './devices/bikeStation.js';
 import { DEVICE_TYPE as LINES_TYPE } from './devices/lineStatus.js';
@@ -151,6 +153,27 @@ export function describeStatus(gladys, config) {
 
   const routeHint = unknownRoutesHint(discovered);
 
+  // The devices whose source has not answered for a while (src/devices/outage.js):
+  // "connected" only while another created device still reads.
+  const createdKeys = buildBlueprints(gladys, config)
+    .filter((blueprint) => created.has(blueprint.deviceExternalId(gladys)))
+    .map((blueprint) => blueprint.key);
+  const outage = outageOf(createdKeys);
+  const down = outage.keys.length;
+  const allDown = down > 0 && down === createdKeys.length;
+  const outageHint = { en: '', fr: '' };
+  if (down > 0) {
+    const why = outage.userMessage ?? {
+      en: 'Some data cannot be read right now.',
+      fr: 'Des données ne peuvent pas être lues pour l’instant.',
+    };
+    outageHint.en = `${why.en} ${allDown ? 'Every device shows' : `${down} device${down > 1 ? 's show' : ' shows'}`} “Unknown” or 999 until the next good read.`;
+    outageHint.fr = `${why.fr} ${allDown ? 'Tous les appareils affichent' : `${down} appareil${down > 1 ? 's affichent' : ' affiche'}`} « Inconnu » ou 999 jusqu’à la prochaine bonne lecture.`;
+    if (waiting.length === 0) return { connected: !allDown, message: outageHint };
+    outageHint.en += ' ';
+    outageHint.fr += ' ';
+  }
+
   if (waiting.length > 0) {
     const what = inventory({
       stops: count(waiting, STOP_TYPE),
@@ -158,10 +181,10 @@ export function describeStatus(gladys, config) {
       lines: count(waiting, LINES_TYPE) > 0,
     });
     return {
-      connected: true,
+      connected: !allDown,
       message: {
-        en: `Ready: ${what.en} to add. Open the “Discover” tab of this integration and press “Add”.${routeHint.en}${keyHint.en}${houseHint.en}`,
-        fr: `Prêt : ${what.fr} à ajouter. Ouvrez l’onglet « Découverte » de cette intégration et cliquez sur « Ajouter ».${routeHint.fr}${keyHint.fr}${houseHint.fr}`,
+        en: `${outageHint.en}Ready: ${what.en} to add. Open the “Discover” tab of this integration and press “Add”.${routeHint.en}${keyHint.en}${houseHint.en}`,
+        fr: `${outageHint.fr}Prêt : ${what.fr} à ajouter. Ouvrez l’onglet « Découverte » de cette intégration et cliquez sur « Ajouter ».${routeHint.fr}${keyHint.fr}${houseHint.fr}`,
       },
     };
   }

@@ -7,6 +7,10 @@
 
 Next patch: retry once an event Gladys refuses (rule 3 of _lots/lot33/regle-scenes.md); a restart forgets the thresholds already sent
 
+- NextBus answering "stopId is not valid" for every stop while it reloads would read "Timetable
+  unavailable": never seen.
+- Bike stations keep their last counts during a failure: a count has no "unknown" value.
+
 ## Decisions
 
 - **"Departure approaching" (2026-12-31)**: `src/scenes/triggers.js` follows a

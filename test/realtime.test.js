@@ -115,6 +115,7 @@ test('the NextBus answer becomes stop time updates', () => {
       stopId: '1658',
       routeId: '96',
       tripId: '50889214',
+      vehicle: undefined,
       headsign: 'East - 96b Wilson towards York Mills Station via Martin Grove & Westhumber',
       tripScheduleRelationship: 0,
       scheduleRelationship: 0,
@@ -161,6 +162,105 @@ test('a stop NextBus does not know has unknown departures, not none', async () =
   stubFetch({ [PREDICTIONS_PATH]: knowing(['247', '339'], []) });
   assert.deepEqual(await fetchDepartures(config, stop, { now: NOW_MS }), []);
   assert.deepEqual(await fetchDepartures(config, removed, { now: NOW_MS }), []);
+});
+
+const EMPTY = '<predictions routeTag="114" dirTitleBecauseNoPredictions="West">\n</predictions>';
+/** Answers in HTTP 200 that are no reading of a stop. */
+const NO_ANSWERS = {
+  'a server restarting':
+    '<body>\n<Error shouldRetry="true">\n  Agency server cannot accept client while status is: agency name = ttc,status = UNINITIALIZED\n</Error>\n</body>',
+  'another parameter refused':
+    '<body>\n<Error shouldRetry="false">\n  Agency parameter "a=ttc" is not valid.\n</Error>\n</body>',
+  'an error next to an empty route': `<body>${EMPTY}<Error shouldRetry="true">busy</Error></body>`,
+  'a web page': '<!DOCTYPE html><html><body><h1>Maintenance</h1></body></html>',
+  'an empty answer': '',
+  'a document without anything': '<?xml version="1.0" ?>\n<body copyright="TTC">\n</body>',
+  'an answer cut short': `<?xml version="1.0" ?>\n<body copyright="TTC">\n${EMPTY}`,
+  'vehicles without a readable time':
+    '<body><predictions routeTag="114"><direction title="West"><prediction minutes="5" /></direction></predictions></body>',
+};
+
+test('an answer without the predictions is a failed read, never "no departure"', async () => {
+  const [stop, removed] = normalizeConfig({ stops: '247, 339' }).watched.stops;
+  for (const [what, body] of Object.entries(NO_ANSWERS)) {
+    assert.equal(parseNextBusPredictions(body, '247'), null, what);
+    for (const asked of [stop, removed]) {
+      clearRealtimeCache();
+      const calls = stubFetch({ [PREDICTIONS_PATH]: body });
+      await assert.rejects(fetchDepartures(config, asked, { now: NOW_MS }), (err) => {
+        assert.ok(err instanceof RealtimeApiError, what);
+        assert.match(err.message, /Predictions feed answered something else than the predictions/);
+        assert.match(err.userMessage.en, /^TTC is not answering properly right now/);
+        assert.match(err.userMessage.fr, /^TTC ne répond pas correctement pour l’instant/);
+        return true;
+      });
+      // Not kept: the next read asks again.
+      await assert.rejects(fetchDepartures(config, asked, { now: NOW_MS + 1_000 }));
+      assert.equal(calls.length, 2, what);
+    }
+  }
+  // The real "nothing is coming", spaces after the document included.
+  const none = parseNextBusPredictions(`<body>\n${EMPTY}\n</body>\n\n`, '247');
+  assert.deepEqual([none.stopTimes, none.unknownStop], [[], false]);
+});
+
+test('a renumbered stop with one number unread is unread, whatever the other says', async () => {
+  const [stop] = normalizeConfig({ stops: '3765' }).watched.stops;
+  const down = NO_ANSWERS['a server restarting'];
+  const departures = [{ stopId: '3765', routeId: '37', tripId: 'A', time: NOW + 300 }];
+  const other = { departures: knowing(['3765'], departures), unknown: knowing([], []) };
+  for (const [what, answer] of Object.entries(other)) {
+    for (const unread of ['3765', '16961']) {
+      clearRealtimeCache();
+      stubFetch({
+        [PREDICTIONS_PATH]: (href) => (href.endsWith(unread) ? down : answer(href)),
+      });
+      await assert.rejects(
+        fetchDepartures(config, stop, { now: NOW_MS }),
+        RealtimeApiError,
+        `${what}, ${unread} unread`,
+      );
+    }
+  }
+});
+
+test('a bus listed under both numbers of a stop with two trip ids is one bus', async () => {
+  const [stop] = normalizeConfig({ stops: '3765' }).watched.stops;
+  const board = async (after) => {
+    clearRealtimeCache();
+    const before = { stopId: '3765', routeId: '37', tripId: 'A', vehicle: '8349', time: NOW + 300 };
+    stubFetch({
+      [PREDICTIONS_PATH]: predictionsFeed([
+        before,
+        { ...before, stopId: '16961', tripId: 'B', time: NOW + 310, ...after },
+      ]),
+    });
+    return (await fetchDepartures(config, stop, { now: NOW_MS })).map(({ tripId }) => tripId);
+  };
+  assert.deepEqual(await board({}), ['A']);
+  assert.deepEqual(await board({ time: NOW + 240, departure: true }), ['A']);
+  // Another bus, another route, the next round of the same bus, a bus without a number.
+  assert.deepEqual(await board({ vehicle: '8350' }), ['A', 'B']);
+  assert.deepEqual(await board({ routeId: '937' }), ['A', 'B']);
+  assert.deepEqual(await board({ time: NOW + 390 }), ['A', 'B']);
+  assert.deepEqual(await board({ time: NOW + 210 }), ['B', 'A']);
+  clearRealtimeCache();
+  stubFetch({
+    [PREDICTIONS_PATH]: predictionsFeed([
+      { stopId: '3765', routeId: '37', tripId: 'A', time: NOW + 300 },
+      { stopId: '16961', routeId: '37', tripId: 'B', time: NOW + 310 },
+    ]),
+  });
+  assert.equal((await fetchDepartures(config, stop, { now: NOW_MS })).length, 2);
+  // One number listing a vehicle twice is believed.
+  clearRealtimeCache();
+  stubFetch({
+    [PREDICTIONS_PATH]: predictionsFeed([
+      { stopId: '3765', routeId: '37', tripId: 'A', vehicle: '1', time: NOW + 300 },
+      { stopId: '3765', routeId: '37', tripId: 'B', vehicle: '1', time: NOW + 310 },
+    ]),
+  });
+  assert.equal((await fetchDepartures(config, stop, { now: NOW_MS })).length, 2);
 });
 
 test('a renumbered stop is read by its two numbers, one of them unknown or not', async () => {

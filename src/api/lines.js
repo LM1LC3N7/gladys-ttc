@@ -16,7 +16,7 @@
 // -----------------------------------------------------------------------------
 
 import { createLogger } from '@gladysassistant/integration-sdk';
-import { readFeed, readJson } from './realtime.js';
+import { readFeed, readJson, unreadableAnswer } from './realtime.js';
 import { ALERT_EFFECT, ALERT_SEVERITY, decodeAlerts } from './gtfsRealtime.js';
 import { NETWORK } from '../network.js';
 
@@ -153,6 +153,7 @@ export async function fetchLineStatus(config, { now = Date.now() } = {}) {
   const feed = lineAlerts
     ? lineAlerts.parse(await readJson(config, lineAlerts.url, 'Alerts'))
     : decodeAlerts(await readFeed(config, NETWORK.realtime.alertsUrl, 'Alerts'));
+  if (!feed) throw unreadableAnswer('Alerts', 'alerts');
   // Calgary Transit writes the effect and the title of its alerts in HTML.
   const { tidyAlerts } = NETWORK.realtime;
   const status = parseAlerts(tidyAlerts ? tidyAlerts(feed) : feed, {

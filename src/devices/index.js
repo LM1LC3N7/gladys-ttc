@@ -32,9 +32,11 @@ import { createLogger } from '@gladysassistant/integration-sdk';
 import { createStopBlueprint, DEVICE_TYPE as STOP_TYPE } from './stop.js';
 import { createLineStatusBlueprint, DEVICE_TYPE as LINES_TYPE } from './lineStatus.js';
 import { createBikeStationBlueprint, DEVICE_TYPE as BIKE_TYPE } from './bikeStation.js';
-import { dueForRead, forgetRead, readFailed } from './pollSchedule.js';
+import { dueForRead, forgetRead, readFailed, readSucceeded } from './pollSchedule.js';
 import { recordReading } from './readings.js';
-import { forgetDeviceStates } from './stateCache.js';
+import { changedStates, forgetDeviceStates } from './stateCache.js';
+import { publishDeviceStates, PublishError } from './publish.js';
+import { recordReadFailure, recordReadSuccess } from './outage.js';
 import { getTripUpdates, RealtimeApiError, setPolledStops } from '../api/realtime.js';
 import { fetchLineStatus } from '../api/lines.js';
 import { searchStations } from '../api/bikes.js';
@@ -43,7 +45,7 @@ import { describeStop, formatRoutes, TransitousError } from '../api/transitous.j
 import { estimatedDailyRequests, hasApiKey, linesEnabled, parseStopEntry } from '../config.js';
 import { NETWORK } from '../network.js';
 import { getSuggestions } from './suggestions.js';
-import { publishSceneEvents } from '../scenes/triggers.js';
+import { forgetSceneReading, publishSceneEvents } from '../scenes/triggers.js';
 
 const logger = createLogger({ name: 'devices' });
 
@@ -174,8 +176,11 @@ export async function pollDevice(gladys, device, config) {
     reading = await blueprint.onPoll(gladys, config);
   } catch (err) {
     readFailed(blueprint.key, intervalMs);
+    if (!(err instanceof PublishError)) await showOutage(gladys, blueprint, config, err);
     throw err;
   }
+  readSucceeded(blueprint.key);
+  recordReadSuccess(blueprint.key);
   // The source had nothing to say (see onPoll in stop.js).
   if (reading === undefined) return;
   recordReading(blueprint.key, reading);
@@ -186,6 +191,37 @@ export async function pollDevice(gladys, device, config) {
     reading,
     config.language,
   );
+}
+
+/**
+ * Count a failed read and, once the device is in outage (src/devices/outage.js),
+ * publish its "unknown" states: the last countdown must not stay on screen as if
+ * it were current. Every failed read of the outage says it again, for a Gladys
+ * that missed them; the state cache keeps the unchanged ones. The scene memory of
+ * the device is dropped when the outage starts, so no event compares a reading
+ * from before the hole with one after it. Never throws: the caller rethrows the
+ * read error.
+ *
+ * @param {object} gladys
+ * @param {object} blueprint one without `outageStates` (a bike station, whose
+ *   counts have no "unknown") keeps its last values
+ * @param {ReturnType<import('../config.js').normalizeConfig>} config
+ * @param {Error} err
+ */
+async function showOutage(gladys, blueprint, config, err) {
+  if (!blueprint.outageStates) return;
+  const { entered, inOutage } = recordReadFailure(blueprint.key, err);
+  if (!inOutage) return;
+  if (entered) {
+    logger.warn(`${blueprint.key}: no good read for a while, its values are shown as unknown`);
+    forgetSceneReading(blueprint.key);
+  }
+  try {
+    const updates = changedStates(blueprint.outageStates(gladys, config));
+    await publishDeviceStates(gladys, blueprint.deviceExternalId(gladys), updates);
+  } catch (publishErr) {
+    logger.warn(`${blueprint.key}: unknown states not published: ${publishErr.message}`);
+  }
 }
 
 /**

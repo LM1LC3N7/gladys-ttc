@@ -48,6 +48,9 @@ const KEY = NETWORK.realtime?.keyLabel ?? { en: 'API key', fr: 'clé d’API' };
 // A trip calling again at a stop this much later is a loop.
 const LOOP_SECONDS = 10 * 60;
 
+// One vehicle due at the two numbers of a stop within this time is one passage.
+const SAME_BUS_SECONDS = 90;
+
 /** Error of the operator's API, with the explanation the user can act on. */
 export class RealtimeApiError extends Error {
   /**
@@ -111,6 +114,25 @@ export function realtimeErrorFor(status, body, feed) {
     });
   }
   return new RealtimeApiError(message, { status });
+}
+
+/**
+ * The error of an answer that came (HTTP 200) but is not the feed asked for: a
+ * server restarting, a web page in its place, a body empty or cut short.
+ * @param {string} feed the feed name, for the logs
+ * @param {string} expected what the answer should have been, for the logs
+ * @returns {RealtimeApiError}
+ */
+export function unreadableAnswer(feed, expected) {
+  return new RealtimeApiError(
+    `${NETWORK.operator} ${feed} feed answered something else than ${expected}`,
+    {
+      userMessage: {
+        en: `${NETWORK.operator} is not answering properly right now: the next refresh will try again.`,
+        fr: `${NETWORK.operator} ne répond pas correctement pour l’instant : le prochain rafraîchissement réessaiera.`,
+      },
+    },
+  );
 }
 
 /**
@@ -191,9 +213,7 @@ export async function readJson(config, url, feed) {
   try {
     return await response.json();
   } catch {
-    throw new RealtimeApiError(
-      `${NETWORK.operator} ${feed} feed answered something else than JSON`,
-    );
+    throw unreadableAnswer(feed, 'JSON');
   }
 }
 
@@ -416,10 +436,39 @@ export function departuresFromFeed(feed, stop, nowSeconds) {
  * (`NETWORK.realtime.stopFeed`, the TTC's NextBus): at most once per refresh
  * interval and stop, and once for concurrent askers (the poll and a widget).
  * A stop with several numbers (the TTC renumbered it) is read by each: one the
- * operator does not know, or not yet, leaves the others.
+ * operator does not know, or not yet, leaves the others. One it fails to answer
+ * for fails the read: the other alone may lack the next departure.
  * @type {Map<string, { at: number, feed?: object, promise?: Promise<object> }>}
  */
 const stopFeeds = new Map();
+
+/**
+ * The stop times of the numbers of one stop. The same vehicle, on the same route
+ * at the same time, may come under both numbers with two trip ids: it is one bus,
+ * kept as the first number gives it.
+ * @param {{ stopTimes: object[] }[]} feeds
+ * @returns {object[]}
+ */
+function mergeStopTimes(feeds) {
+  const timeOf = ({ arrival, departure }) => (departure ?? arrival).time;
+  const merged = [];
+  for (const { stopTimes } of feeds) {
+    const others = [...merged];
+    merged.push(
+      ...stopTimes.filter(
+        (stopTime) =>
+          !others.some(
+            (other) =>
+              stopTime.vehicle &&
+              other.vehicle === stopTime.vehicle &&
+              other.routeId === stopTime.routeId &&
+              Math.abs(timeOf(other) - timeOf(stopTime)) < SAME_BUS_SECONDS,
+          ),
+      ),
+    );
+  }
+  return merged;
+}
 
 /**
  * @param {ReturnType<import('../config.js').normalizeConfig>} config
@@ -435,12 +484,15 @@ export async function getStopFeed(config, stop, { now = Date.now() } = {}) {
   if (cached?.feed && now - cached.at < maxAgeMs) return cached.feed;
   if (cached?.promise) return cached.promise;
   const ids = stopByCode(stop.id)?.ids ?? [stop.id];
-  const read = async (id) =>
-    stopFeed.parse(await readText(config, stopFeed.url(id), 'Predictions'), id);
+  const read = async (id) => {
+    const feed = stopFeed.parse(await readText(config, stopFeed.url(id), 'Predictions'), id);
+    if (!feed) throw unreadableAnswer('Predictions', 'the predictions of a stop');
+    return feed;
+  };
   const promise = Promise.all(ids.map(read))
     .then((feeds) => {
       const feed = {
-        stopTimes: feeds.flatMap(({ stopTimes }) => stopTimes),
+        stopTimes: mergeStopTimes(feeds),
         unknownStop: feeds.every(({ unknownStop }) => unknownStop),
       };
       stopFeeds.set(stop.id, { at: now, feed });

@@ -96,7 +96,9 @@ filter after `@` and a name after `:`.
   unavailable, or that the stop number is not in the TTC list (buses and
   streetcars included): **Next departures** reads "No upcoming departure" in the
   first case, "Timetable unavailable" in the others. It reads "Stop no longer
-  served" (999 too) when the TTC removed, moved or suspended the stop.
+  served" (999 too) when the TTC removed, moved or suspended the stop, and "No
+  data right now: departures unknown." (999 too) when the source has not
+  answered for a few minutes.
 - **Next departure route**…: the route ("504", "96").
 - **Next departures**: a summary, e.g. `504 3 min · 504 11 min`.
 
@@ -104,7 +106,8 @@ filter after `@` and a name after `:`.
 `Notice` or `Unknown`) and the **message** of the TTC alert. A closure or a
 major delay is a disruption; a standing slow zone ("trains will move slower
 than usual") or the announcement of a coming closure is a notice. Elevators
-and escalators do not change the status of a line.
+and escalators do not change the status of a line. The status is `Unknown` when
+the TTC has not answered for a few minutes.
 
 **Bike Share station:** the bikes (e-bikes included), the e-bikes, the free
 docks and the state of the station.
@@ -131,7 +134,8 @@ on the device. It resumes by itself when it comes back.
   succeeds: the **Departure board** (`summary`) reads "Timetable unavailable",
   and the numbers (`minutes`, `following_minutes`, `count`) are **empty**.
   `count` is 0 only when no departure is coming. In a message, `{{summary}}`
-  reads well in every case.
+  reads well in every case. When the TTC does not answer, the action fails and
+  gives no value: the condition "`count` = 0" is then false.
 - **Read a line status**: returns the status, the TTC message and `normal`
   (true or false).
 
@@ -147,6 +151,7 @@ on the device. It resumes by itself when it comes back.
 | Station "Removed from the Bike Share network"     | The station left the network: it will come back by itself.                                                                                                                                                                                                                                                                                                                                                                                            |
 | "Timetable unavailable"                           | The timetable service has nothing for this platform today: the subway may well be running. It happens for a few days when the TTC publishes its next timetable early. The integration looks again every 15 minutes (at the next refresh the first time, when the stop is not found), there is nothing to do. For a bus or streetcar stop, the number is not in the stop list (check it on the sign), or the TTC real time does not know the stop yet. |
 | A stop stays at 999                               | No departure coming (at night), or a route filter matching no route of the stop.                                                                                                                                                                                                                                                                                                                                                                      |
+| "No data right now: departures unknown."          | The TTC (or, for the subway, the timetable service) has not answered three times in a row, or for 5 minutes. The integration tries again by itself, every 5 minutes at most: there is nothing to do.                                                                                                                                                                                                                                                  |
 | "Not in the TTC route list"                       | A route of your filters (after `@`) does not exist, or no longer does: correct it in **Stops**, add the new device, then delete the old one.                                                                                                                                                                                                                                                                                                          |
 | A subway platform shows "~" times                 | Normal: the TTC publishes no real time for the subway, the timetable is shown.                                                                                                                                                                                                                                                                                                                                                                        |
 

@@ -128,7 +128,11 @@ test('the TTC alerts become GTFS-Realtime alerts', () => {
   );
   // "0001-01-01" is the API's "no end"; a missing title falls back to the header.
   assert.equal(other.activePeriods[0].end, undefined);
-  assert.deepEqual(parseTtcAlerts(null), { timestamp: undefined, alerts: [] });
+  assert.deepEqual(parseTtcAlerts({ routes: [] }), { timestamp: undefined, alerts: [] });
+  // Not an alerts answer: that is not "no alert".
+  for (const json of [null, {}, { routes: null }, { error: 'down' }]) {
+    assert.equal(parseTtcAlerts(json), null);
+  }
 });
 
 test('helpers: texts, periods, effects', () => {

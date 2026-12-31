@@ -101,7 +101,8 @@ filtre de lignes après `@` et un nom après `:`.
   (autobus et tramways compris) : **Prochains passages** affiche « Aucun passage
   à venir » dans le premier cas, « Horaire indisponible » dans les autres. Il
   affiche « Arrêt plus desservi » (999 aussi) quand le TTC a supprimé, déplacé ou
-  suspendu l'arrêt.
+  suspendu l'arrêt, et « Pas de données pour l’instant : passages inconnus. »
+  (999 aussi) quand la source ne répond plus depuis quelques minutes.
 - **Ligne du prochain passage**… : le numéro de ligne (« 504 », « 96 »).
 - **Prochains passages** : un résumé, par exemple `504 3 min · 504 11 min`.
 
@@ -110,7 +111,8 @@ filtre de lignes après `@` et un nom après `:`.
 retard important est une perturbation ; une zone de ralentissement permanente
 (« trains will move slower than usual ») ou l'annonce d'une fermeture à venir
 est un avis. Les ascenseurs et escaliers mécaniques ne changent pas l'état
-d'une ligne. Les messages du TTC sont en anglais.
+d'une ligne. L'état est `Inconnu` quand le TTC ne répond plus depuis quelques
+minutes. Les messages du TTC sont en anglais.
 
 **Station Bike Share :** les vélos (électriques compris), les vélos
 électriques, les points d'ancrage libres et l'état de la station.
@@ -140,7 +142,8 @@ sur l'appareil. Elle reprend seule à son retour.
   (`summary`) vaut « Horaire indisponible », et les nombres (`minutes`,
   `following_minutes`, `count`) sont **vides**. `count` vaut 0 seulement quand
   aucun passage n'est annoncé. Dans un message, `{{summary}}` reste lisible
-  dans tous les cas.
+  dans tous les cas. Quand le TTC ne répond pas, l'action échoue et ne donne
+  aucune valeur : la condition « `count` = 0 » est alors fausse.
 - **Lire l'état d'une ligne** : renvoie l'état, le message du TTC et `normal`
   (vrai ou faux).
 
@@ -156,6 +159,7 @@ sur l'appareil. Elle reprend seule à son retour.
 | Station « Retirée du réseau Bike Share »               | La station n'est plus dans le réseau : elle reviendra seule.                                                                                                                                                                                                                                                                                                                                                                                                                                         |
 | « Horaire indisponible »                               | Le service des horaires n'a rien pour ce quai aujourd'hui : le métro roule peut-être. Cela arrive quelques jours quand le TTC publie en avance ses prochains horaires. L'intégration regarde à nouveau toutes les 15 minutes (dès la lecture suivante la première fois, si l'arrêt est introuvable), il n'y a rien à faire. Pour un arrêt d'autobus ou de tramway, le numéro n'est pas dans la liste des arrêts (vérifiez-le sur le panneau), ou le temps réel du TTC ne connaît pas encore l'arrêt. |
 | Un arrêt reste à 999                                   | Aucun passage annoncé (la nuit), ou un filtre de ligne qui ne correspond à aucune ligne de l'arrêt.                                                                                                                                                                                                                                                                                                                                                                                                  |
+| « Pas de données pour l’instant : passages inconnus. » | Le TTC (ou, pour le métro, le service des horaires) n'a pas répondu trois fois de suite, ou pendant 5 minutes. L'intégration réessaie seule, toutes les 5 minutes au plus : il n'y a rien à faire.                                                                                                                                                                                                                                                                                                   |
 | « Absent de la liste des lignes TTC »                  | Une ligne de vos filtres (après `@`) n'existe pas, ou plus : corrigez-la dans **Arrêts**, ajoutez le nouvel appareil, puis supprimez l'ancien.                                                                                                                                                                                                                                                                                                                                                       |
 | Un quai de métro affiche des « ~ »                     | Normal : le TTC ne publie pas de temps réel pour le métro, ce sont les horaires prévus.                                                                                                                                                                                                                                                                                                                                                                                                              |
 

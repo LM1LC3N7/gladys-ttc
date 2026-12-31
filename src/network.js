@@ -32,15 +32,17 @@ const EFFECTS = new Map(Object.entries(ALERT_EFFECT));
  *     listed on its own once it applies.
  *
  * @param {any} json the answer of `lineAlerts.url`
- * @returns {{ timestamp: number | undefined, alerts: object[] }}
+ * @returns {{ timestamp: number | undefined, alerts: object[] } | null} null: not an
+ *   alerts answer, which is not "no alert"
  */
 export function parseTtcAlerts(json) {
+  if (!Array.isArray(json?.routes)) return null;
   const seconds = (iso) => {
     const time = Date.parse(iso ?? '');
     // The API writes "0001-01-01T00:00:00Z" for "no end".
     return Number.isFinite(time) && time > 0 ? Math.floor(time / 1000) : undefined;
   };
-  const alerts = (Array.isArray(json?.routes) ? json.routes : []).map((alert) => {
+  const alerts = json.routes.map((alert) => {
     const announcement = Array.isArray(alert?.childAlerts) && alert.childAlerts.length > 0;
     const minor = String(alert?.severity ?? '').toLowerCase() === 'minor';
     const effect =
@@ -65,7 +67,7 @@ export function parseTtcAlerts(json) {
       headerText: [{ text: String(alert?.headerText || alert?.title || ''), language: 'en' }],
     };
   });
-  return { timestamp: seconds(json?.lastUpdated), alerts };
+  return { timestamp: seconds(json.lastUpdated), alerts };
 }
 
 // The attributes of one XML element: `name="value"` pairs.
@@ -89,23 +91,33 @@ const unescapeXml = (text) =>
  *
  * The answer lists, per route (`routeTag`, the GTFS route_id), per direction
  * (its title is the GTFS headsign), the coming vehicles: `epochTime` in
- * milliseconds and `tripTag`, the GTFS trip_id. A stop the API does not know
- * answers an <Error>: `unknownStop`, which is not "no departure". No dependency for a flat document of
- * three element types: the elements are read with regular expressions.
+ * milliseconds and `tripTag`, the GTFS trip_id. A route without any coming
+ * vehicle is an empty <predictions>. A stop the API does not know answers an
+ * <Error>: `unknownStop`, which is not "no departure". Everything else (another
+ * <Error>, a web page, an answer empty or cut short) is no answer: null. No
+ * dependency for a flat document of three element types: the elements are read
+ * with regular expressions.
  *
  * @param {string} xml
  * @param {string} code the stop code asked for, which stands for the stop_id
- * @returns {{ timestamp: undefined, stopTimes: object[], unknownStop: boolean }}
+ * @returns {{ timestamp: undefined, stopTimes: object[], unknownStop: boolean } | null}
  */
 export function parseNextBusPredictions(xml, code) {
-  const stopTimes = [];
   const text = String(xml ?? '');
+  if (/<Error\b[^>]*>\s*stopId\b[^<]*\bis not (a )?valid\b/.test(text)) {
+    return { timestamp: undefined, stopTimes: [], unknownStop: true };
+  }
+  // Read whole, or not at all: the document ends with </body>.
+  if (!/<predictions\b/.test(text) || !/<\/body>\s*$/.test(text) || /<Error\b/.test(text)) {
+    return null;
+  }
+  const stopTimes = [];
   for (const block of text.matchAll(/<predictions\b([^>]*)>([\s\S]*?)<\/predictions>/g)) {
     const { routeTag } = attributes(block[1]);
     for (const direction of block[2].matchAll(/<direction\b([^>]*)>([\s\S]*?)<\/direction>/g)) {
       const headsign = unescapeXml(attributes(direction[1]).title ?? '');
       for (const prediction of direction[2].matchAll(/<prediction\b([^>]*)\/>/g)) {
-        const { epochTime, tripTag, isDeparture } = attributes(prediction[1]);
+        const { epochTime, tripTag, isDeparture, vehicle } = attributes(prediction[1]);
         const time = Math.floor(Number(epochTime) / 1000);
         if (!Number.isFinite(time) || time <= 0) continue;
         const event = { time };
@@ -113,6 +125,7 @@ export function parseNextBusPredictions(xml, code) {
           stopId: String(code),
           routeId: routeTag,
           tripId: tripTag,
+          vehicle,
           headsign,
           tripScheduleRelationship: 0,
           scheduleRelationship: 0,
@@ -121,8 +134,9 @@ export function parseNextBusPredictions(xml, code) {
       }
     }
   }
-  const unknownStop = /<Error\b[^>]*>\s*stopId\b[^<]*\bis not (a )?valid\b/.test(text);
-  return { timestamp: undefined, stopTimes, unknownStop };
+  // Vehicles listed, not one of them readable: not "no departure" either.
+  if (stopTimes.length === 0 && /<prediction\b/.test(text)) return null;
+  return { timestamp: undefined, stopTimes, unknownStop: false };
 }
 
 export const NETWORK = {
