@@ -17,8 +17,8 @@ the notes of the version's GitHub Release.
   minutes). A changed configuration does not announce the same bus again.
 - The same trigger: a bus missing from one refresh, just when it crosses the threshold, now fires at
   the next one.
-- The same trigger: when a trip calls twice at the stop, both passages are announced, although the
-  TTC feed does not number them.
+- The same trigger: when a trip calls twice at the stop more than 10 minutes apart, both passages are
+  announced, although the TTC feed does not number them; closer calls count as one passage.
 - The same trigger: a bus missing from the board, then back on it just after its departure, is not
   announced any more.
 
