@@ -10,6 +10,10 @@ the notes of the version's GitHub Release.
 
 ## [Unreleased]
 
+### Fixed
+
+- A vehicle that left while the TTC was not answering is no longer announced when it answers again.
+
 ## [0.1.8] - 2026-12-31
 
 ### Fixed

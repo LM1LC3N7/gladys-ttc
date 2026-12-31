@@ -45,7 +45,7 @@ import { describeStop, formatRoutes, TransitousError } from '../api/transitous.j
 import { estimatedDailyRequests, hasApiKey, linesEnabled, parseStopEntry } from '../config.js';
 import { NETWORK } from '../network.js';
 import { getSuggestions } from './suggestions.js';
-import { forgetSceneReading, publishSceneEvents } from '../scenes/triggers.js';
+import { forgetSceneReading, missSceneReading, publishSceneEvents } from '../scenes/triggers.js';
 
 const logger = createLogger({ name: 'devices' });
 
@@ -175,6 +175,7 @@ export async function pollDevice(gladys, device, config) {
   try {
     reading = await blueprint.onPoll(gladys, config);
   } catch (err) {
+    missSceneReading(blueprint.key);
     if (err instanceof PublishError) {
       // The source did answer: only Gladys is asked again, a minute later at most,
       // even after a long outage (whose failures are forgotten first).
@@ -190,7 +191,10 @@ export async function pollDevice(gladys, device, config) {
   readSucceeded(blueprint.key);
   recordReadSuccess(blueprint.key);
   // The source had nothing to say (see onPoll in stop.js).
-  if (reading === undefined) return;
+  if (reading === undefined) {
+    missSceneReading(blueprint.key);
+    return;
+  }
   recordReading(blueprint.key, reading);
   await publishSceneEvents(
     gladys,

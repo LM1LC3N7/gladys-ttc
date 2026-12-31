@@ -521,3 +521,40 @@ test('the entry point reports an outage, and a new configuration forgets it', as
   await handlers.config({ stops: '247' });
   assert.deepEqual(outageOf([STOP]).keys, []);
 });
+
+test('a bus gone during a failure is not announced when the TTC is back', async () => {
+  const thresholdsOf = (gladys) => gladys.sceneEvents.map(({ data }) => data.threshold);
+  const read = (gladys, answer) => {
+    stubFetch({ [PREDICTIONS_PATH]: answer });
+    return poll(gladys, STOP);
+  };
+  const unknownStop =
+    '<body><Error shouldRetry="false">stopId "247" is not valid for agency "ttc"</Error></body>';
+  // The TTC down, or without the stop for a while.
+  for (const failures of [[DOWN['HTTP 500']], Array(3).fill(DOWN['HTTP 200']), [unknownStop]]) {
+    clearSceneMemory();
+    clearOutages();
+    const gladys = createFakeGladys();
+    await read(gladys, bus(3));
+    for (const answer of failures) await read(gladys, answer);
+    assert.equal(await read(gladys, bus(-0.2)), 'ok');
+    assert.equal(await read(gladys, bus(-0.3)), 'ok');
+    assert.deepEqual(thresholdsOf(gladys), []);
+    // A new estimate: it has not left after all.
+    await read(gladys, bus(0.5));
+    assert.deepEqual(thresholdsOf(gladys), ['1', '2']);
+  }
+
+  // Gladys refusing the states meanwhile.
+  clearSceneMemory();
+  const gladys = createFakeGladys();
+  const accept = gladys.publishStates;
+  await read(gladys, bus(3));
+  gladys.publishStates = async () => {
+    throw new Error('Gladys is restarting');
+  };
+  assert.ok((await read(gladys, bus(2))) instanceof PublishError);
+  gladys.publishStates = accept;
+  assert.equal(await read(gladys, bus(-0.2)), 'ok');
+  assert.deepEqual(thresholdsOf(gladys), []);
+});
