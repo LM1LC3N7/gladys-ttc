@@ -14,6 +14,8 @@ Next patch: retry once an event Gladys refuses (rule 3 of _lots/lot33/regle-scen
 
 Next patch: pollSchedule.js dates the failures on the wall clock, outage.js on the monotonic one (src/devices/pollSchedule.js:96)
 
+Next patch: say in the docs (EN, FR) that after an outage a threshold may start late, and advise {{minutes}} in the message
+
 ## Decisions
 
 - **"Departure approaching" (2026-12-31)**: `src/scenes/triggers.js` follows a
