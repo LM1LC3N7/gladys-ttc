@@ -4,6 +4,7 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { deflateRawSync } from 'node:zlib';
 import {
   fold,
@@ -14,12 +15,18 @@ import {
   stopsNear,
 } from '../src/api/stops.js';
 import {
+  buildRoutes,
   buildStops,
+  keepKeys,
   parseCsv,
   routeLabel as gtfsRouteLabel,
   stopsServedOnlyBy,
   zipEntries,
 } from '../scripts/update-stops.mjs';
+import { NETWORK } from '../src/network.js';
+
+const readTable = () =>
+  JSON.parse(readFileSync(new URL('../gtfs/stops.json', import.meta.url), 'utf8'));
 
 test('a stop code gives its name, its position and its GTFS stop_ids', () => {
   // At the TTC the code on the sign is the stop_id.
@@ -66,6 +73,91 @@ test('the search matches every word of the query, or the code itself', () => {
   // street corner nor a subway platform.
   assert.equal(searchStops('union station')[0].code, '10935');
   assert.equal(fold('Côte-des-Neiges'), 'cote des neiges');
+});
+
+test('a stop the TTC removed is still known, and never proposed', () => {
+  const removed = stopByCode('339');
+  assert.deepEqual([removed.name, removed.retired], ['130 Bellamy Rd North', true]);
+  assert.equal(stopByCode('247').retired, false);
+  assert.ok(!searchStops('339').some((stop) => stop.code === '339'));
+  assert.ok(!searchStops('130 bellamy').some((stop) => stop.code === '339'));
+  const near = stopsNear(removed, 60).map((stop) => stop.code);
+  assert.deepEqual(near, ['16573', '16614']);
+  // Renumbered: the new number is proposed, not the old one.
+  const codes = searchStops('islington beaumonde').map((stop) => stop.code);
+  assert.deepEqual(codes.sort(), ['16961', '2716']);
+});
+
+test('the shipped table: a stop removed keeps its entry, one renumbered reads both numbers', () => {
+  const { stops, retired } = readTable();
+  const byKey = new Map(stops.map((stop) => [stop[0], stop]));
+  assert.equal(byKey.size, stops.length);
+  const { renumbered } = NETWORK.gtfs;
+  for (const key of retired) {
+    const [, , , , ids, query] = byKey.get(key);
+    const next = renumbered[key];
+    assert.deepEqual([ids, query], next ? [[key, next], [next]] : [[key], [key]], key);
+  }
+  for (const [old, next] of Object.entries(renumbered)) {
+    assert.ok(retired.includes(old), old);
+    assert.ok(byKey.has(next) && !retired.includes(next), next);
+  }
+});
+
+test('a new GTFS keeps every key, and gives none to another stop', () => {
+  const stop = (key, name, lat = 43.7, id = key) => [key, name, lat, -79.4, [id], [id]];
+  const known = [
+    stop('1', 'Main at First'),
+    stop('2', 'Main at Second'),
+    stop('3', 'Main at Third'),
+    stop('4', 'Main at Fourth'),
+    stop('5', 'Main at Fifth'),
+    stop('6', 'Main at Sixth'),
+    stop('7', 'Main at Seventh'),
+    stop('8', 'Main at Eighth'),
+    stop('9', 'Main at Ninth'),
+  ];
+  const fresh = [
+    // Same id: renamed on the spot, moved with its name (111 m, then 556 m).
+    stop('1', 'Main St at First'),
+    stop('2', 'Main at Second', 43.701),
+    stop('3', 'Main at Third', 43.705),
+    // Same id, renamed and 111 m away: another stop.
+    stop('4', 'Elsewhere', 43.701),
+    // Another id: the same name on the spot is the same stop, 111 m away it is not.
+    stop('5', 'Main at Fifth', 43.7005, 'x5'),
+    stop('6', 'Main at Sixth', 43.701, 'x6'),
+    stop('7', 'Elsewhere', 43.7, 'x7'),
+    stop('10', 'Main at Eighth', 43.7001),
+    stop('11', 'New'),
+  ];
+  const { stops, retired, unmatched } = keepKeys(fresh, known, { 8: '10', 9: 'nope', 1: '11' });
+  assert.deepEqual(stops, [
+    fresh[0],
+    fresh[1],
+    known[2],
+    known[3],
+    fresh[4],
+    known[5],
+    known[6],
+    ['8', 'Main at Eighth', 43.7, -79.4, ['8', '10'], ['10']],
+    known[8],
+    fresh[7],
+    fresh[8],
+  ]);
+  assert.deepEqual(retired, ['8', '9']);
+  assert.deepEqual(unmatched, ['3', '4', '6', '7']);
+  // Run again, nothing moves; a stop that comes back is a stop like the others.
+  const again = keepKeys(fresh, stops, { 8: '10' });
+  assert.deepEqual([again.stops, again.retired], [stops, retired]);
+  assert.deepEqual(keepKeys([known[8]], [known[8]]).retired, []);
+  assert.deepEqual(keepKeys(fresh, []).stops.length, fresh.length);
+});
+
+test('a route the GTFS has no more keeps its label', () => {
+  const rows = [{ route_id: '1', route_short_name: '1' }];
+  assert.deepEqual(buildRoutes(rows, { 1: 'old', 9: '9' }), { 1: '1', 9: '9' });
+  assert.deepEqual(buildRoutes(rows), { 1: '1' });
 });
 
 test('the CSV parser handles quotes, commas in fields and a byte order mark', () => {

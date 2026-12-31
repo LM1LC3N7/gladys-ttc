@@ -62,11 +62,18 @@ export class DeparturesUnavailableError extends TransitousError {
   /**
    * @param {string} message technical message, for the logs
    * @param {{ en: string, fr: string }} userMessage
+   * @param {{ en: string, fr: string }} [summary] the same in a few words, for the
+   *   summary of the device
    */
-  constructor(message, userMessage) {
+  constructor(
+    message,
+    userMessage,
+    summary = { en: 'Timetable unavailable', fr: 'Horaire indisponible' },
+  ) {
     super(message);
     this.name = 'DeparturesUnavailableError';
     this.userMessage = userMessage;
+    this.summary = summary;
   }
 }
 

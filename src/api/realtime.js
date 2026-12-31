@@ -28,7 +28,7 @@ import {
 import { stopPlatformId } from '../config.js';
 import { NETWORK } from '../network.js';
 import { normalizeRoute, routeLabel, stopByCode } from './stops.js';
-import { knownStop, tidyHeadsign } from './transitous.js';
+import { DeparturesUnavailableError, knownStop, tidyHeadsign } from './transitous.js';
 
 const logger = createLogger({ name: 'realtime' });
 
@@ -415,6 +415,8 @@ export function departuresFromFeed(feed, stop, nowSeconds) {
  * The predictions of one stop, for an operator read stop by stop
  * (`NETWORK.realtime.stopFeed`, the TTC's NextBus): at most once per refresh
  * interval and stop, and once for concurrent askers (the poll and a widget).
+ * A stop with several numbers (the TTC renumbered it) is read by each: one the
+ * operator does not know, or not yet, leaves the others.
  * @type {Map<string, { at: number, feed?: object, promise?: Promise<object> }>}
  */
 const stopFeeds = new Map();
@@ -423,7 +425,8 @@ const stopFeeds = new Map();
  * @param {ReturnType<import('../config.js').normalizeConfig>} config
  * @param {{ id: string }} stop
  * @param {{ now?: number }} [options]
- * @returns {Promise<{ stopTimes: object[] }>}
+ * @returns {Promise<{ stopTimes: object[], unknownStop: boolean }>} `unknownStop`:
+ *   the operator knows none of its numbers
  */
 export async function getStopFeed(config, stop, { now = Date.now() } = {}) {
   const { stopFeed } = NETWORK.realtime;
@@ -431,9 +434,15 @@ export async function getStopFeed(config, stop, { now = Date.now() } = {}) {
   const cached = stopFeeds.get(stop.id);
   if (cached?.feed && now - cached.at < maxAgeMs) return cached.feed;
   if (cached?.promise) return cached.promise;
-  const promise = readText(config, stopFeed.url(stop.id), 'Predictions')
-    .then((text) => {
-      const feed = stopFeed.parse(text, stop.id);
+  const ids = stopByCode(stop.id)?.ids ?? [stop.id];
+  const read = async (id) =>
+    stopFeed.parse(await readText(config, stopFeed.url(id), 'Predictions'), id);
+  const promise = Promise.all(ids.map(read))
+    .then((feeds) => {
+      const feed = {
+        stopTimes: feeds.flatMap(({ stopTimes }) => stopTimes),
+        unknownStop: feeds.every(({ unknownStop }) => unknownStop),
+      };
       stopFeeds.set(stop.id, { at: now, feed });
       return feed;
     })
@@ -443,6 +452,24 @@ export async function getStopFeed(config, stop, { now = Date.now() } = {}) {
     });
   stopFeeds.set(stop.id, { at: now, promise });
   return promise;
+}
+
+/** The operator does not know the stop: its departures are unknown, not "none". */
+function unknownToOperator(code) {
+  if (!stopByCode(code)?.retired) {
+    return new DeparturesUnavailableError(`Stop ${code} is unknown to the real time`, {
+      en: `The ${NETWORK.operator} real time does not know stop ${code} right now: departures unknown.`,
+      fr: `Le temps réel ${NETWORK.operator} ne connaît pas l’arrêt ${code} pour l’instant : passages inconnus.`,
+    });
+  }
+  return new DeparturesUnavailableError(
+    `Stop ${code} is not served any more`,
+    {
+      en: `Stop ${code} is no longer served: ${NETWORK.operator} removed, moved or suspended it. Choose another one with “Find a stop”, in the configuration.`,
+      fr: `L’arrêt ${code} n’est plus desservi : ${NETWORK.operator} l’a supprimé, déplacé ou suspendu. Choisissez-en un autre avec « Chercher un arrêt », dans la configuration.`,
+    },
+    { en: 'Stop no longer served', fr: 'Arrêt plus desservi' },
+  );
 }
 
 /**
@@ -459,6 +486,7 @@ export async function fetchDepartures(config, stop, { now = Date.now(), stops } 
         now,
         stops: stops ?? [...config.watched.stops, ...polledStops, stop],
       });
+  if (feed.unknownStop) throw unknownToOperator(stop.id);
   const nowSeconds = Math.floor(now / 1000);
   if (feed.timestamp && nowSeconds - feed.timestamp > STALE_FEED_SECONDS && !staleFeedReported) {
     staleFeedReported = true;

@@ -261,6 +261,13 @@ test('scene action get_next_departures: no timetable is said, and is not "no dep
     count: null,
   });
   assert.equal((await run('en')).summary, 'Timetable unavailable');
+  // A stop the TTC removed says so.
+  stubFetch({ [PREDICTIONS_PATH]: '<body><Error>stopId=339 is not valid</Error></body>' });
+  const removed = await SCENE_ACTIONS.get_next_departures(createFakeGladys(), {
+    fields: { stop: 'transit-stop:339' },
+    config: normalizeConfig({ stops: '339', language: 'fr' }),
+  });
+  assert.deepEqual([removed.summary, removed.count], ['Arrêt plus desservi', null]);
 
   // An outage still fails the action.
   clearTransitousCache();

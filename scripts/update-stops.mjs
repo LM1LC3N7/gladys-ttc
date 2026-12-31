@@ -12,16 +12,19 @@
 //
 // Stop ids and codes are stable across the operator's schedule changes; run
 // this script before a release when the operator adds stops (a code missing
-// from the table is reported to the user as unknown).
+// from the table is reported to the user as unknown). The keys of the table in
+// place are kept (`keepKeys`): they are in the devices of the users.
+// `npm run update-stops -- <file.zip>` reads an archive already downloaded.
 //
 // No dependency: the archive is read with a minimal ZIP reader (central
 // directory + raw inflate, both in node:zlib's reach) and a CSV parser that
 // handles the quoted fields of GTFS.
 // -----------------------------------------------------------------------------
 
-import { writeFileSync, mkdirSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { inflateRawSync } from 'node:zlib';
 import { NETWORK } from '../src/network.js';
+import { distanceMeters, fold } from '../src/api/stops.js';
 
 /**
  * The files of a ZIP archive, by name, read on demand.
@@ -185,20 +188,79 @@ export function buildStops(rows, stopName, scheduleOnly = new Set()) {
   return stops.sort((a, b) => a[0].localeCompare(b[0], 'en', { numeric: true }));
 }
 
+/** A stop moved by less than this is the same stop, with its stop_id or its name. */
+const SAME_PLACE_METERS = 100;
+/** With both, it may have crossed a junction. */
+const SAME_STOP_METERS = 500;
+
+/** Whether two entries of one stop code are the same stop: stop_id, name and position. */
+function sameStop(old, stop) {
+  const sameId = stop[4].some((id) => old[4].includes(id));
+  const sameName = fold(old[1]) === fold(stop[1]);
+  if (!sameId && !sameName) return false;
+  const [from, to] = [old, stop].map(([, , lat, lon]) => ({ lat, lon }));
+  return distanceMeters(from, to) <= (sameId && sameName ? SAME_STOP_METERS : SAME_PLACE_METERS);
+}
+
+/**
+ * The new table with every key of the one in place: the key is in the external_id of
+ * the devices, one that changes or goes away is a device lost.
+ *
+ * A stop the GTFS has no more keeps its entry and is `retired`: still read (it may come
+ * back, and the real time has the last days of a timetable the GTFS has already left),
+ * never proposed. When it is known to have a new number (`renumbered`), the entry reads
+ * that one too, and the new number has its own entry, the one proposed.
+ * A code the GTFS gives to another stop keeps its old entry, and is listed for a human.
+ *
+ * @template {[string, string, number, number, string[], string[], 1?]} Stop
+ * @param {Stop[]} stops what `buildStops` made of the new GTFS
+ * @param {Stop[]} known the table in place
+ * @param {Record<string, string>} [renumbered] old code → new code
+ * @returns {{ stops: Stop[], retired: string[], unmatched: string[] }}
+ */
+export function keepKeys(stops, known, renumbered = {}) {
+  const fresh = new Map(stops.map((stop) => [stop[0], stop]));
+  const table = new Map(fresh);
+  const retired = [];
+  const unmatched = [];
+  for (const old of known) {
+    const [key, , , , ids] = old;
+    const stop = fresh.get(key);
+    if (stop && sameStop(old, stop)) continue;
+    table.set(key, old);
+    if (stop) {
+      unmatched.push(key);
+      continue;
+    }
+    retired.push(key);
+    const next = fresh.get(renumbered[key]);
+    if (next) table.set(key, old.with(4, [...new Set([...ids, ...next[4]])]).with(5, next[5]));
+  }
+  return {
+    stops: [...table.values()].sort((a, b) => a[0].localeCompare(b[0], 'en', { numeric: true })),
+    retired,
+    unmatched,
+  };
+}
+
 /**
  * The route table: route_id → label, plus the short name → label when no
  * route_id takes it. Calgary Transit versions its route_ids ("201-20786",
  * "201-20801" are the Red Line of two service periods) while its real-time
- * feeds name the route by its short name ("201").
+ * feeds name the route by its short name ("201"). A route of the table that the
+ * GTFS has no more keeps its label: the filters of the users name it, and it may
+ * run until the new timetable starts.
  * @param {Record<string, string>[]} rows routes.txt
+ * @param {Record<string, string>} [known] the table in place
  * @returns {Record<string, string>}
  */
-export function buildRoutes(rows) {
+export function buildRoutes(rows, known = {}) {
   const routes = new Map(rows.map((route) => [route.route_id, routeLabel(route)]));
   for (const route of rows) {
     const short = route.route_short_name ?? '';
     if (short && !routes.has(short)) routes.set(short, routeLabel(route));
   }
+  for (const [id, label] of Object.entries(known)) if (!routes.has(id)) routes.set(id, label);
   return Object.fromEntries(
     [...routes].sort(([a], [b]) => a.localeCompare(b, 'en', { numeric: true })),
   );
@@ -233,12 +295,23 @@ export function stopsServedOnlyBy(trips, stopTimes, routeIds) {
   return new Set([...inside].filter((stop) => !outside.has(stop)));
 }
 
-async function main() {
-  const { url, stopName } = NETWORK.gtfs;
+/** The archive: a file already downloaded (first argument), else the operator's. */
+async function readArchive(url) {
+  const file = process.argv[2];
+  if (file) return readFileSync(file);
   console.log(`Downloading ${url}…`);
   const response = await fetch(url);
   if (!response.ok) throw new Error(`${url} answered HTTP ${response.status}`);
-  const entries = zipEntries(Buffer.from(await response.arrayBuffer()));
+  return Buffer.from(await response.arrayBuffer());
+}
+
+async function main() {
+  const { url, stopName, renumbered } = NETWORK.gtfs;
+  const entries = zipEntries(await readArchive(url));
+  const inPlace = (name) =>
+    existsSync(`gtfs/${name}.json`)
+      ? JSON.parse(readFileSync(`gtfs/${name}.json`, 'utf8'))[name]
+      : undefined;
   const read = (name) => {
     const entry = entries.get(name);
     if (!entry) throw new Error(`${name} missing from the archive`);
@@ -256,8 +329,12 @@ async function main() {
   // A regional feed (ETS) also lists the stops of its neighbours: only the
   // operator's own are kept.
   const keepStop = NETWORK.gtfs.keepStop ?? (() => true);
-  const stops = buildStops(read('stops.txt').filter(keepStop), stopName, scheduleOnly);
-  const routes = buildRoutes(read('routes.txt'));
+  const { stops, retired, unmatched } = keepKeys(
+    buildStops(read('stops.txt').filter(keepStop), stopName, scheduleOnly),
+    inPlace('stops') ?? [],
+    renumbered,
+  );
+  const routes = buildRoutes(read('routes.txt'), inPlace('routes'));
 
   mkdirSync('gtfs', { recursive: true });
   // One stop per line: the diff of a regeneration then reads stop by stop.
@@ -265,7 +342,7 @@ async function main() {
     'gtfs/stops.json',
     `{"generated":"${generated}","source":${JSON.stringify(url)},"stops":[\n` +
       stops.map((stop) => JSON.stringify(stop)).join(',\n') +
-      '\n]}\n',
+      `\n],"retired":${JSON.stringify(retired)}}\n`,
   );
   writeFileSync(
     'gtfs/routes.json',
@@ -275,6 +352,10 @@ async function main() {
     `${stops.length} stop codes (${stops.filter((stop) => stop[6]).length} timetable only), ` +
       `${Object.keys(routes).length} routes written to gtfs/`,
   );
+  console.log(`Kept, though not in this GTFS any more: ${retired.join(', ') || 'none'}`);
+  if (unmatched.length > 0) {
+    console.log(`Kept as they were, this GTFS has another stop there: ${unmatched.join(', ')}`);
+  }
 }
 
 if (import.meta.url === `file://${process.argv[1]}`) {

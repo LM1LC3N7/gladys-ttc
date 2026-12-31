@@ -90,12 +90,12 @@ const unescapeXml = (text) =>
  * The answer lists, per route (`routeTag`, the GTFS route_id), per direction
  * (its title is the GTFS headsign), the coming vehicles: `epochTime` in
  * milliseconds and `tripTag`, the GTFS trip_id. A stop the API does not know
- * answers an <Error>: no departure. No dependency for a flat document of
+ * answers an <Error>: `unknownStop`, which is not "no departure". No dependency for a flat document of
  * three element types: the elements are read with regular expressions.
  *
  * @param {string} xml
  * @param {string} code the stop code asked for, which stands for the stop_id
- * @returns {{ timestamp: undefined, stopTimes: object[] }}
+ * @returns {{ timestamp: undefined, stopTimes: object[], unknownStop: boolean }}
  */
 export function parseNextBusPredictions(xml, code) {
   const stopTimes = [];
@@ -121,7 +121,8 @@ export function parseNextBusPredictions(xml, code) {
       }
     }
   }
-  return { timestamp: undefined, stopTimes };
+  const unknownStop = /<Error\b[^>]*>\s*stopId\b[^<]*\bis not (a )?valid\b/.test(text);
+  return { timestamp: undefined, stopTimes, unknownStop };
 }
 
 export const NETWORK = {
@@ -143,6 +144,26 @@ export const NETWORK = {
     // platforms of these routes read the timetable (see scheduleOnly in
     // src/api/stops.js).
     scheduleOnlyRoutes: RAPID_TRANSIT_ROUTES,
+    /**
+     * The stops the TTC gave another number, old → new: same name, same side of the
+     * street, same direction, each checked by hand against the GTFS of 2026-12-29 and
+     * NextBus. A stop of the table near an old one is not its new number: when in doubt,
+     * the old one is only retired (see `keepKeys` in scripts/update-stops.mjs).
+     */
+    renumbered: {
+      3765: '16961',
+      5197: '15722',
+      7898: '14939',
+      7970: '16417',
+      8168: '14935',
+      8172: '14934',
+      8173: '14933',
+      8183: '14936',
+      13916: '16960',
+      14523: '16963',
+      16092: '8966',
+      16732: '7283',
+    },
   },
 
   /** Transitous ids are the GTFS ids behind this prefix: `ca-on-TTC_247`. */

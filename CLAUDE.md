@@ -105,7 +105,10 @@ query]`, and a 7th element `1` on the 234 platforms served only by the
   routes of `NETWORK.gtfs.scheduleOnlyRoutes` (1, 2, 4, 5, 6): no real time
   covers them, they read the Transitous timetable (`stopSource` in
   src/devices/stop.js). `npm run update-stops` scans the 200 MB
-  stop_times.txt for it.
+  stop_times.txt for it. `retired` (same file) lists the stops the GTFS has no
+  more (104 on 2026-12-31): kept for the devices of the users, read, never
+  proposed. `NETWORK.gtfs.renumbered` names the 12 that have a new number: their
+  entry reads both numbers.
 - **Routes**: `route_id` equals the short name ("504", "1" for Line 1).
 - **Real time**: the NextBus API,
   `webservices.umoiq.com/service/publicXMLFeed?command=predictions&a=ttc&stopId=<code>`,

@@ -15,6 +15,7 @@ import {
   RealtimeApiError,
   redact,
 } from '../src/api/realtime.js';
+import { DeparturesUnavailableError } from '../src/api/transitous.js';
 import { NETWORK, parseNextBusPredictions } from '../src/network.js';
 import { PREDICTIONS_PATH, predictionsFeed } from './helpers/fixtures.js';
 import { restoreFetch, stubFetch } from './helpers/stubFetch.js';
@@ -120,9 +121,77 @@ test('the NextBus answer becomes stop time updates', () => {
       arrival: { time: 1791723882 },
     },
   ]);
-  // A stop NextBus does not know (the subway platforms): no departure.
-  const error = '<body><Error shouldRetry="false">stopId=13816 is not valid</Error></body>';
-  assert.deepEqual(parseNextBusPredictions(error, '13816').stopTimes, []);
+  assert.equal(parseNextBusPredictions(xml, '1658').unknownStop, false);
+  // A stop NextBus does not know (the subway platforms, a stop removed).
+  for (const text of [
+    'stopId=13816 is not valid for agency=ttc',
+    'stopId "S_MGAT" is not a valid stop id integer',
+  ]) {
+    const error = `<body>\n<Error shouldRetry="false">\n  ${text}\n</Error>\n</body>`;
+    const { stopTimes, unknownStop } = parseNextBusPredictions(error, '13816');
+    assert.deepEqual([stopTimes, unknownStop], [[], true], text);
+  }
+});
+
+/** NextBus knowing some stops only. */
+const knowing = (codes, departures) => (href) =>
+  codes.includes(new URL(href).searchParams.get('stopId'))
+    ? predictionsFeed(departures)(href)
+    : '<body><Error shouldRetry="false">\n  stopId=1 is not valid for agency=ttc\n</Error></body>';
+
+test('a stop NextBus does not know has unknown departures, not none', async () => {
+  const [stop, removed] = normalizeConfig({ stops: '247, 339' }).watched.stops;
+  stubFetch({ [PREDICTIONS_PATH]: knowing([], []) });
+  await assert.rejects(fetchDepartures(config, stop, { now: NOW_MS }), (err) => {
+    assert.ok(err instanceof DeparturesUnavailableError);
+    assert.match(err.userMessage.en, /does not know stop 247 right now/);
+    assert.match(err.userMessage.fr, /ne connaît pas l’arrêt 247 pour l’instant/);
+    assert.deepEqual(err.summary, { en: 'Timetable unavailable', fr: 'Horaire indisponible' });
+    return true;
+  });
+  await assert.rejects(fetchDepartures(config, removed, { now: NOW_MS }), (err) => {
+    assert.ok(err instanceof DeparturesUnavailableError);
+    assert.match(err.userMessage.en, /^Stop 339 is no longer served: TTC removed, moved or susp/);
+    assert.match(err.userMessage.fr, /^L’arrêt 339 n’est plus desservi : TTC l’a supprimé/);
+    assert.deepEqual(err.summary, { en: 'Stop no longer served', fr: 'Arrêt plus desservi' });
+    return true;
+  });
+  // Known, without any departure: that is "none", for a removed stop too.
+  clearRealtimeCache();
+  stubFetch({ [PREDICTIONS_PATH]: knowing(['247', '339'], []) });
+  assert.deepEqual(await fetchDepartures(config, stop, { now: NOW_MS }), []);
+  assert.deepEqual(await fetchDepartures(config, removed, { now: NOW_MS }), []);
+});
+
+test('a renumbered stop is read by its two numbers, one of them unknown or not', async () => {
+  const [stop] = normalizeConfig({ stops: '3765' }).watched.stops;
+  const departures = [
+    { stopId: '3765', routeId: '37', tripId: 'before', time: NOW + 300 },
+    { stopId: '16961', routeId: '37', tripId: 'after', time: NOW + 600 },
+  ];
+  for (const [codes, expected] of [
+    [['3765'], ['before']],
+    [['16961'], ['after']],
+    [
+      ['3765', '16961'],
+      ['before', 'after'],
+    ],
+  ]) {
+    clearRealtimeCache();
+    const calls = stubFetch({ [PREDICTIONS_PATH]: knowing(codes, departures) });
+    const board = await fetchDepartures(config, stop, { now: NOW_MS });
+    assert.deepEqual(
+      board.map(({ tripId }) => tripId),
+      expected,
+    );
+    assert.deepEqual(
+      calls.map(({ url }) => new URL(url).searchParams.get('stopId')),
+      ['3765', '16961'],
+    );
+  }
+  clearRealtimeCache();
+  stubFetch({ [PREDICTIONS_PATH]: knowing([], []) });
+  await assert.rejects(fetchDepartures(config, stop, { now: NOW_MS }), DeparturesUnavailableError);
 });
 
 test('a departure just past its time stays on the board for a few seconds', () => {

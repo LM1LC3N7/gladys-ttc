@@ -17,7 +17,7 @@
 
 import { createLogger } from '@gladysassistant/integration-sdk';
 import { findSelectedBlueprint, linesBlueprint } from '../devices/index.js';
-import { DEVICE_TYPE as STOP_TYPE, formatSummary, unavailableSummary } from '../devices/stop.js';
+import { DEVICE_TYPE as STOP_TYPE, formatSummary } from '../devices/stop.js';
 import { STATUS_LABELS } from '../devices/lineStatus.js';
 import { recordReading } from '../devices/readings.js';
 import { normalizeRoute } from '../api/stops.js';
@@ -58,7 +58,7 @@ const RAW_SCENE_ACTIONS = {
         route: '',
         minutes: null,
         following_minutes: null,
-        summary: unavailableSummary(config.language),
+        summary: err.summary[config.language],
         count: null,
       };
     }

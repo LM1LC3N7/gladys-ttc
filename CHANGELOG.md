@@ -10,6 +10,18 @@ the notes of the version's GitHub Release.
 
 ## [Unreleased]
 
+### Fixed
+
+- Stop list of the TTC timetable that starts on January 3, 2027: 49 stops added. The numbers already in
+  the list all stay, your devices do not change.
+- 104 stops are no longer in that timetable. "Find a stop" and the suggestions near your home do not
+  propose them any more. A device on one of them reads "Stop no longer served" instead of "No upcoming
+  departure" once the TTC real time does not know the stop.
+- 12 of them have a new number on the same side of the street (3765, 5197, 7898, 7970, 8168, 8172, 8173,
+  8183, 13916, 14523, 16092 and 16732): a device on the old number shows the departures of the new one.
+- A stop the TTC real time does not know reads "Timetable unavailable", not "No upcoming departure".
+- "Read the next departures" on such a stop gives that summary and empty numbers, not `count` 0.
+
 ## [0.1.7] - 2026-12-31
 
 ### Fixed

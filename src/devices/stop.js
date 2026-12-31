@@ -63,7 +63,6 @@ const LABELS = {
     route: (rank) => (rank === 1 ? 'Next departure route' : `Departure ${rank} route`),
     summary: 'Next departures',
     none: 'No upcoming departure',
-    unavailable: 'Timetable unavailable',
     stop: 'stop',
   },
   fr: {
@@ -71,7 +70,6 @@ const LABELS = {
     route: (rank) => (rank === 1 ? 'Ligne du prochain passage' : `Ligne du passage ${rank}`),
     summary: 'Prochains passages',
     none: 'Aucun passage à venir',
-    unavailable: 'Horaire indisponible',
     stop: 'arrêt',
   },
 };
@@ -92,14 +90,6 @@ export function formatSummary(departures, language = 'fr') {
         `${departure.route} ${departure.realtime === false ? '~' : ''}${departure.minutes} min`,
     )
     .join(' · ');
-}
-
-/**
- * The board of a stop whose departures are unknown (DeparturesUnavailableError).
- * @param {string} language
- */
-export function unavailableSummary(language = 'fr') {
-  return LABELS[language].unavailable;
 }
 
 /** What every stop device name starts with, so that a list of devices mixing
@@ -290,7 +280,7 @@ export function createStopBlueprint(stop) {
         {
           device_feature_external_id: ids.feature(SUMMARY_FEATURE),
           text: unavailable
-            ? unavailableSummary(config.language)
+            ? unavailable.summary[config.language]
             : formatSummary(departures.slice(0, config.max_departures), config.language),
         },
       ];
